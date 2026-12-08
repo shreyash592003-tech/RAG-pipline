@@ -1,0 +1,6 @@
+{
+  "name": "Verity — Constrained RAG Answer Generator",
+  "description": "A constrained answer generator and evaluation harness for Retrieval-Augmented Generation pipelines that strictly grounds claims in retrieved passages and abstains when evidence is insufficient.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
