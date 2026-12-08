@@ -1,0 +1,2728 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RAG Source Verifier</title>
+<meta name="description" content="A local, human-led audit tool for checking whether a RAG answer is supported by its source passages.">
+<style>
+  :root {
+    --bg: #f2f5f1;
+    --surface: #ffffff;
+    --surface-2: #f7f9f6;
+    --ink: #16241e;
+    --muted: #4b5d54;
+    --line: #cfdad3;
+    --line-strong: #9db0a5;
+    --green: #0b5f43;
+    --green-dark: #084632;
+    --green-soft: #e2f2e9;
+    --amber: #744800;
+    --amber-soft: #fff1c2;
+    --red: #9d1f16;
+    --red-soft: #fde7e4;
+    --blue: #0c4d86;
+    --blue-soft: #e3effb;
+    --grey-soft: #e9eeea;
+    --focus: #0b5f43;
+    --radius: 14px;
+    --shadow: 0 1px 2px rgba(16, 35, 27, .06), 0 10px 28px rgba(16, 35, 27, .05);
+    --font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: radial-gradient(circle at 8% 4%, rgba(11, 95, 67, .08), transparent 28rem), var(--bg);
+    color: var(--ink);
+    font-family: var(--font);
+    font-size: 17px;
+    line-height: 1.55;
+    -webkit-text-size-adjust: 100%;
+  }
+  [hidden] { display: none !important; }
+  h1, h2, h3, h4, h5, p { margin-top: 0; }
+  h1, h2, h3, h4 { line-height: 1.18; }
+  h2 { font-size: clamp(1.8rem, 4vw, 2.55rem); margin-bottom: .45rem; letter-spacing: -.02em; }
+  h3 { font-size: clamp(1.25rem, 2.4vw, 1.55rem); margin-bottom: .35rem; }
+  h4 { font-size: 1.08rem; margin-bottom: .35rem; }
+  h5 { font-size: .98rem; margin-bottom: .35rem; }
+  p { margin-bottom: .85rem; }
+  q { quotes: "“" "”"; }
+  a { color: var(--green-dark); text-underline-offset: 3px; }
+  a:hover { text-decoration-thickness: 2px; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+  .sr-only {
+    position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+  }
+  .skip-link {
+    position: absolute; left: 12px; top: -70px; z-index: 100;
+    background: #fff; color: var(--ink); padding: 10px 16px; border-radius: 8px;
+    font-weight: 700; box-shadow: var(--shadow);
+  }
+  .skip-link:focus { top: 12px; }
+  .app-header {
+    background: #0c2a20; color: #f5fbf8;
+    padding: 20px clamp(16px, 4vw, 40px) 0;
+  }
+  .header-inner, .principle {
+    max-width: 1180px; margin-left: auto; margin-right: auto;
+  }
+  .header-inner {
+    display: flex; gap: 18px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  }
+  .brand { display: flex; gap: 14px; align-items: center; }
+  .brand-mark {
+    width: 48px; height: 48px; border-radius: 13px; background: #e5f5ed; color: var(--green);
+    display: grid; place-items: center; font-weight: 900; font-size: 1.05rem; flex: 0 0 auto;
+  }
+  .brand h1 { color: #fff; font-size: clamp(1.25rem, 2.5vw, 1.7rem); margin: 0; letter-spacing: -.01em; }
+  .brand p { color: #cfe4da; margin: 2px 0 0; font-size: .95rem; }
+  .local-badge {
+    display: inline-flex; align-items: center; gap: 7px; border: 1px solid rgba(255,255,255,.35);
+    background: rgba(255,255,255,.08); border-radius: 999px; padding: 7px 12px;
+    color: #fff; font-size: .84rem; font-weight: 700;
+  }
+  .local-badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #8ee0ba; }
+  .principle {
+    display: flex; gap: 10px; align-items: flex-start;
+    margin-top: 16px; padding: 13px 0 15px; border-top: 1px solid rgba(255,255,255,.25);
+    color: #fff; font-weight: 750; line-height: 1.35;
+  }
+  .principle::before {
+    content: "!"; flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%;
+    background: #fff; color: #0c2a20; display: grid; place-items: center;
+    font-size: .85rem; font-weight: 900; margin-top: 1px;
+  }
+  .tabbar {
+    background: var(--surface); border-bottom: 1px solid var(--line);
+    position: sticky; top: 0; z-index: 30; box-shadow: 0 3px 12px rgba(16, 35, 27, .05);
+  }
+  .tablist {
+    max-width: 1180px; margin: 0 auto; padding: 0 clamp(8px, 3vw, 32px);
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .tab {
+    min-height: 56px; padding: 10px 12px; border: 0; border-bottom: 4px solid transparent;
+    background: transparent; color: var(--muted); font: inherit; font-size: .93rem;
+    font-weight: 750; cursor: pointer; line-height: 1.25;
+  }
+  .tab:hover { color: var(--green); background: var(--surface-2); }
+  .tab[aria-selected="true"] { color: var(--green); border-bottom-color: var(--green); background: var(--green-soft); }
+  main {
+    max-width: 1180px; margin: 0 auto;
+    padding: 28px clamp(16px, 4vw, 40px) 80px;
+  }
+  .tab-panel { animation: rise .22s ease-out; }
+  @keyframes rise { from { opacity: .65; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+  }
+  .page-head {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 18px;
+    flex-wrap: wrap; margin-bottom: 18px;
+  }
+  .page-head .lead { max-width: 700px; color: var(--muted); margin-bottom: 0; }
+  .head-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+  .eyebrow {
+    font-size: .76rem; font-weight: 850; letter-spacing: .09em; text-transform: uppercase;
+    color: var(--green); margin-bottom: 5px;
+  }
+  .why-note {
+    background: var(--amber-soft); border: 1px solid #e0bd58; color: #3d2a00;
+    border-radius: 10px; padding: 11px 14px; margin-bottom: 20px; font-size: .94rem;
+  }
+  .sample-note {
+    background: var(--blue-soft); border: 1px solid #93bde7; color: #0b355d;
+    border-radius: 12px; padding: 13px 15px; margin-bottom: 20px;
+    display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  }
+  .sample-note p { margin: 0; font-size: .94rem; }
+  .step, .panel-card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: var(--shadow); padding: clamp(18px, 3vw, 28px); margin-bottom: 24px;
+  }
+  .step-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 18px; }
+  .step-number {
+    flex: 0 0 auto; width: 42px; height: 42px; border-radius: 12px;
+    background: var(--green); color: #fff; display: grid; place-items: center;
+    font-weight: 900; font-size: 1rem;
+  }
+  .step-head h3 { margin: 0; }
+  .step-head p { margin: 3px 0 0; color: var(--muted); font-size: .95rem; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 44px; padding: 10px 16px; border-radius: 10px;
+    border: 1.5px solid var(--line-strong); background: #fff; color: var(--ink);
+    font: inherit; font-size: .94rem; font-weight: 750; cursor: pointer; line-height: 1.2;
+    text-decoration: none;
+  }
+  .btn:hover { background: var(--surface-2); border-color: var(--green); }
+  .btn:disabled { opacity: .52; cursor: not-allowed; }
+  .btn-primary { background: var(--green); border-color: var(--green); color: #fff; }
+  .btn-primary:hover { background: var(--green-dark); border-color: var(--green-dark); }
+  .btn-small { min-height: 38px; padding: 7px 11px; font-size: .88rem; }
+  .btn-quiet { border-color: transparent; background: transparent; color: var(--green-dark); }
+  .btn-quiet:hover { background: var(--green-soft); border-color: transparent; }
+  .btn-danger { border-color: #d99a94; color: var(--red); }
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .field-grid { display: grid; gap: 16px; }
+  .field-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .field { min-width: 0; }
+  .field label, .field-label { display: block; font-weight: 750; margin-bottom: 6px; }
+  .field .hint-text { margin: 5px 0 0; color: var(--muted); font-size: .87rem; }
+  input[type="text"], input[type="search"], textarea, select {
+    width: 100%; border: 1.5px solid var(--line-strong); border-radius: 10px;
+    background: #fff; color: var(--ink); font: inherit; font-size: .96rem;
+    padding: 10px 12px; line-height: 1.45;
+  }
+  textarea { resize: vertical; min-height: 84px; }
+  input::placeholder, textarea::placeholder { color: #6d7e75; opacity: 1; }
+  input:focus, textarea:focus, select:focus {
+    border-color: var(--green); outline: 3px solid rgba(11, 95, 67, .2); outline-offset: 1px;
+  }
+  fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+  legend { font-weight: 750; padding: 0; margin-bottom: 7px; }
+  .stakes-fieldset { margin-top: 20px; }
+  .field-help { color: var(--muted); font-size: .9rem; margin: -2px 0 10px; }
+  .stake-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .stake-option {
+    position: relative; display: block; border: 1.5px solid var(--line);
+    border-radius: 12px; background: var(--surface-2); padding: 13px 13px 13px 42px;
+    cursor: pointer; min-height: 88px;
+  }
+  .stake-option:hover { border-color: var(--green); }
+  .stake-option:has(input:checked) { border-color: var(--green); background: var(--green-soft); box-shadow: inset 0 0 0 1px var(--green); }
+  .stake-option input { position: absolute; left: 14px; top: 16px; width: 18px; height: 18px; accent-color: var(--green); }
+  .stake-option strong { display: block; font-size: 1rem; margin-bottom: 2px; }
+  .stake-option span { display: block; color: var(--muted); font-size: .85rem; line-height: 1.35; }
+  .subsection-head {
+    display: flex; justify-content: space-between; align-items: flex-start; gap: 14px;
+    flex-wrap: wrap; margin: 24px 0 12px;
+  }
+  .subsection-head h4 { margin: 0; }
+  .subsection-head p { margin: 2px 0 0; color: var(--muted); font-size: .9rem; }
+  .passages-list { display: grid; gap: 14px; }
+  .passage-card {
+    border: 1.5px solid var(--line); border-radius: 12px; background: var(--surface-2);
+    padding: 15px; transition: background .15s ease, border-color .15s ease;
+  }
+  .passage-card.is-ignored { background: #eef1ee; border-color: #c5cec8; }
+  .passage-card.is-ignored .passage-content { opacity: .78; }
+  .passage-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .passage-id {
+    display: inline-flex; align-items: center; min-height: 28px; padding: 3px 9px;
+    border-radius: 999px; background: var(--green-soft); color: var(--green-dark);
+    font-size: .82rem; font-weight: 850; letter-spacing: .02em;
+  }
+  .is-ignored .passage-id { background: #dfe4e0; color: #46534c; }
+  .passage-card .field + .field { margin-top: 10px; }
+  .passage-card textarea { min-height: 96px; background: #fff; }
+  .relevance-fieldset { margin-top: 12px; }
+  .relevance-fieldset legend { font-size: .9rem; }
+  .choice-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .choice { position: relative; display: inline-flex; align-items: center; cursor: pointer; }
+  .choice input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .choice span {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 38px; padding: 6px 13px; border: 1.5px solid var(--line-strong);
+    border-radius: 999px; background: #fff; font-size: .9rem; font-weight: 700;
+    color: var(--ink); line-height: 1.2;
+  }
+  .choice input:checked + span { border-color: var(--green); background: var(--green); color: #fff; }
+  .choice input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .choice.choice-fail input:checked + span { background: var(--red); border-color: var(--red); color: #fff; }
+  .choice.choice-unsure input:checked + span { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .choice.choice-minor input:checked + span { background: var(--amber); border-color: var(--amber); color: #fff; }
+  .choice.choice-critical input:checked + span { background: var(--red); border-color: var(--red); color: #fff; }
+  .ignored-note, .partly-note {
+    margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; font-size: .86rem;
+  }
+  .ignored-note { background: #e2e6e3; color: #38443e; }
+  .partly-note { background: var(--amber-soft); color: #4b3400; }
+  .add-passage { margin-top: 14px; }
+  .gate-notice {
+    margin-top: 16px; padding: 14px 15px; border-radius: 12px;
+    background: var(--red-soft); border: 1.5px solid #df9b94; color: #651610;
+    display: flex; gap: 14px; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  }
+  .gate-notice p { margin: 0; font-weight: 700; }
+  .gate-notice .btn { background: #fff; border-color: #c87870; color: #651610; }
+  .empty-state {
+    border: 1.5px dashed var(--line-strong); border-radius: 12px; background: var(--surface-2);
+    padding: 18px; color: var(--muted); text-align: center;
+  }
+  .empty-state p { margin: 0; }
+  .section-toolbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    flex-wrap: wrap; margin-bottom: 12px;
+  }
+  .claims-wrap { margin-top: 12px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .claims-table { width: 100%; border-collapse: collapse; background: #fff; }
+  .claims-table th, .claims-table td { padding: 10px 9px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+  .claims-table thead th { background: var(--surface-2); color: var(--muted); font-size: .78rem; letter-spacing: .04em; text-transform: uppercase; }
+  .claims-table tbody tr:last-child th, .claims-table tbody tr:last-child td { border-bottom: 0; }
+  .claims-table tbody tr { border-left: 4px solid transparent; }
+  .claim-number { width: 50px; white-space: nowrap; font-size: .9rem; }
+  .claim-text-cell { width: 34%; min-width: 190px; }
+  .claim-source-cell { width: 19%; min-width: 150px; }
+  .claim-status-cell { width: 15%; min-width: 130px; }
+  .claim-match-cell { width: 16%; min-width: 130px; font-size: .85rem; }
+  .claim-actions-cell { width: 15%; min-width: 130px; }
+  .claim-text-cell textarea { min-height: 68px; font-size: .93rem; }
+  .claims-table select { font-size: .88rem; padding: 8px 9px; }
+  .row-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+  .row-actions button { min-height: 32px; padding: 4px 8px; font-size: .78rem; border-radius: 7px; }
+  .claim-warning { display: block; color: var(--red); font-size: .76rem; font-weight: 700; margin-top: 4px; }
+  tr.row-supported { border-left-color: var(--green); }
+  tr.row-partly { border-left-color: #b57d00; }
+  tr.row-not-found { border-left-color: var(--red); }
+  .status-select.status-supported { border-color: var(--green); background: var(--green-soft); }
+  .status-select.status-partly { border-color: #b57d00; background: var(--amber-soft); }
+  .status-select.status-not-found { border-color: var(--red); background: var(--red-soft); }
+  .match-score { display: inline-block; padding: 3px 7px; border-radius: 7px; background: var(--grey-soft); color: #33443b; font-weight: 700; white-space: nowrap; }
+  .match-score.is-low { background: var(--amber-soft); color: #4b3400; }
+  .look-close { display: block; color: #6d4300; font-weight: 850; font-size: .78rem; margin-top: 4px; }
+  .match-note { display: block; color: var(--muted); font-size: .75rem; margin-top: 4px; }
+  .checks-header {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    flex-wrap: wrap; margin-bottom: 14px;
+  }
+  .progress-wrap { min-width: 245px; flex: 0 1 330px; }
+  .progress-label { font-size: .86rem; font-weight: 800; color: var(--green-dark); margin: 0 0 5px; }
+  progress { width: 100%; height: 12px; accent-color: var(--green); }
+  .checks-list { display: grid; gap: 12px; }
+  .check-card {
+    border: 1.5px solid var(--line); border-left: 6px solid #c9d4cd;
+    border-radius: 12px; background: var(--surface-2); padding: 14px;
+  }
+  .check-card.is-pass { border-left-color: var(--green); background: #f3fbf7; }
+  .check-card.is-fail { border-left-color: var(--red); background: #fff6f4; }
+  .check-card.is-unsure { border-left-color: var(--blue); background: #f4f8fe; }
+  .check-head { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 10px; }
+  .check-num {
+    flex: 0 0 auto; width: 32px; height: 32px; border-radius: 9px;
+    background: var(--green-soft); color: var(--green-dark); display: grid;
+    place-items: center; font-weight: 900; font-size: .86rem;
+  }
+  .check-head-text { flex: 1 1 auto; min-width: 0; }
+  .check-head h4 { margin: 0; }
+  .check-head p { margin: 2px 0 0; color: var(--muted); font-size: .88rem; }
+  .check-help-link { flex: 0 0 auto; }
+  .check-controls { display: grid; gap: 10px; }
+  .check-status-line { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .check-status-line .choice span { min-height: 36px; }
+  .severity-box { margin-top: 8px; padding: 10px; border-radius: 9px; background: #fff; border: 1px solid #e2b2ac; }
+  .severity-box p { margin: 0 0 7px; color: #641a14; font-size: .86rem; font-weight: 700; }
+  .notes-field { margin-top: 8px; }
+  .notes-field label { font-size: .85rem; font-weight: 700; margin-bottom: 4px; }
+  .notes-field textarea { min-height: 62px; font-size: .9rem; }
+  .check-extra { margin-top: 6px; font-size: .8rem; color: var(--muted); }
+  .checks-footer { display: flex; justify-content: flex-end; margin-top: 12px; }
+  .hints-intro {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+    flex-wrap: wrap; margin-bottom: 14px;
+  }
+  .hints-intro p { max-width: 720px; color: var(--muted); margin: 0; }
+  .hint-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+  .hint-card { border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); padding: 14px; min-width: 0; }
+  .hint-card h4 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .hint-badge {
+    display: inline-block; padding: 2px 7px; border-radius: 999px;
+    background: #fff; border: 1px solid var(--line-strong); color: var(--muted);
+    font-size: .7rem; font-weight: 850; letter-spacing: .03em; text-transform: uppercase; white-space: nowrap;
+  }
+  .hint-copy { margin: 0 0 10px; color: var(--muted); font-size: .84rem; }
+  .hint-list { margin: 0; padding-left: 20px; font-size: .9rem; }
+  .hint-list li { margin-bottom: 7px; }
+  .hint-empty { margin: 0; color: var(--muted); font-size: .9rem; }
+  .text-preview {
+    background: #fff; border: 1px solid var(--line); border-radius: 9px;
+    padding: 11px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .9rem;
+  }
+  mark { padding: 0 2px; border-radius: 3px; color: inherit; }
+  .mark-match { background: #cfebdc; color: #123d2d; text-decoration: underline; text-decoration-color: #5b9d7e; }
+  .mark-hedge { background: #d4e6fb; color: #0b3764; text-decoration: underline; text-decoration-style: dotted; text-decoration-color: #3e7bb9; }
+  .mark-strong { background: #ffe5a3; color: #4b3200; text-decoration: underline; text-decoration-style: double; text-decoration-color: #9a6800; }
+  .mark-fact { background: #ffd9d4; color: #651610; text-decoration: underline; text-decoration-style: wavy; text-decoration-color: #b23a2e; }
+  .mark-legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 0; font-size: .76rem; color: var(--muted); }
+  .mark-legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .mark-legend i { display: inline-block; width: 15px; height: 12px; border-radius: 3px; border: 1px solid rgba(0,0,0,.12); }
+  .legend-match { background: #cfebdc; }
+  .legend-hedge { background: #d4e6fb; }
+  .legend-strong { background: #ffe5a3; }
+  .legend-fact { background: #ffd9d4; }
+  .side-by-side { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 18px; }
+  .side-by-side-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+  .side-by-side-head h4 { margin: 0; }
+  .side-by-side-head p { margin: 2px 0 0; color: var(--muted); font-size: .87rem; }
+  .side-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 13px; }
+  .side-col { min-width: 0; }
+  .side-col h5 { margin: 0 0 6px; color: var(--muted); font-size: .82rem; letter-spacing: .04em; text-transform: uppercase; }
+  .side-col .text-preview { max-height: 540px; overflow: auto; }
+  .source-preview { margin-bottom: 9px; }
+  .source-preview:last-child { margin-bottom: 0; }
+  .source-preview-title { font-weight: 800; font-size: .88rem; margin: 0 0 4px; }
+  .source-preview-title span { color: var(--muted); font-weight: 600; }
+  .decision-box {
+    border: 2px solid var(--line-strong); border-radius: 16px; padding: clamp(18px, 3vw, 28px);
+    background: var(--grey-soft); margin-bottom: 16px;
+  }
+  .decision-main { display: flex; align-items: center; gap: 15px; margin-bottom: 10px; }
+  .decision-symbol {
+    flex: 0 0 auto; width: 64px; height: 64px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 2rem; font-weight: 900;
+    background: #fff; border: 2px solid currentColor;
+  }
+  .decision-box .eyebrow { color: inherit; margin-bottom: 2px; }
+  .decision-box h4 { font-size: clamp(2rem, 6vw, 3.7rem); letter-spacing: -.035em; margin: 0; color: inherit; }
+  .decision-headline { font-size: 1.08rem; font-weight: 750; margin: 0 0 14px; }
+  .decision-box.decision-accept { background: var(--green-soft); border-color: var(--green); color: #06452f; }
+  .decision-box.decision-revise { background: var(--amber-soft); border-color: #a66d00; color: #4b3100; }
+  .decision-box.decision-reject { background: var(--red-soft); border-color: var(--red); color: #69150f; }
+  .decision-box.decision-escalate { background: var(--blue-soft); border-color: var(--blue); color: #0a315c; }
+  .decision-box.decision-incomplete { background: var(--grey-soft); border-color: var(--line-strong); color: #2d3b34; }
+  .decision-reasons h5, .decision-rules h5 { margin-top: 13px; }
+  .decision-reasons ul { margin: 0 0 8px; padding-left: 21px; }
+  .decision-reasons li { margin-bottom: 4px; }
+  .rule-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 9px 0 0; padding: 0; list-style: none; }
+  .rule-chips li { padding: 4px 9px; border-radius: 999px; background: rgba(255,255,255,.75); border: 1px solid currentColor; font-size: .78rem; font-weight: 750; }
+  .decision-next { margin: 12px 0 0; padding: 10px 12px; border-radius: 9px; background: rgba(255,255,255,.65); font-size: .91rem; }
+  .fix-panel {
+    border: 1.5px solid #d9b85b; border-radius: 13px; background: #fffdf4; padding: 16px; margin-top: 16px;
+  }
+  .fix-panel h4 { margin-bottom: 4px; }
+  .fix-panel > p { color: var(--muted); font-size: .9rem; }
+  .fix-panel textarea { min-height: 150px; margin-top: 5px; }
+  .fix-list { margin: 8px 0 0; padding-left: 21px; }
+  .fix-list li { margin-bottom: 5px; }
+  .second-reviewer-card {
+    border: 1.5px solid #99b9d9; background: #f3f8fe; color: #0b355d;
+    border-radius: 13px; padding: 15px; margin-top: 16px;
+  }
+  .second-reviewer-card h4 { margin-bottom: 4px; }
+  .second-reviewer-card p { margin: 0 0 10px; font-size: .9rem; }
+  .check-line { display: flex; gap: 10px; align-items: flex-start; font-weight: 700; }
+  .check-line input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--green); flex: 0 0 auto; }
+  .export-box { border: 1.5px solid var(--line); border-radius: 13px; background: var(--surface-2); padding: 16px; }
+  .reviewer-field { max-width: 480px; margin-bottom: 14px; }
+  .signoff-line { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 13px; }
+  .signoff-line p { margin: 0 0 8px; }
+  .signoff-rule { display: inline-block; min-width: 220px; border-bottom: 1.5px solid var(--ink); padding: 2px 6px 0; }
+  .export-note { color: var(--muted); font-size: .87rem; margin-top: 12px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(20px);
+    z-index: 80; max-width: min(92vw, 520px); padding: 11px 16px; border-radius: 10px;
+    background: #122b22; color: #fff; font-weight: 700; box-shadow: 0 10px 30px rgba(0,0,0,.25);
+    opacity: 0; pointer-events: none; transition: opacity .18s ease, transform .18s ease;
+  }
+  .toast.is-visible { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .check-library { display: grid; gap: 12px; }
+  .check-details { background: var(--surface); border: 1px solid var(--line); border-radius: 13px; box-shadow: var(--shadow); overflow: hidden; }
+  .check-details summary {
+    list-style: none; cursor: pointer; display: flex; align-items: flex-start; gap: 13px;
+    padding: 17px 18px; font-weight: 750;
+  }
+  .check-details summary::-webkit-details-marker { display: none; }
+  .check-details summary:hover { background: var(--surface-2); }
+  .check-details summary .check-num { margin-top: 1px; }
+  .summary-text { flex: 1 1 auto; min-width: 0; }
+  .summary-text strong { display: block; font-size: 1.02rem; }
+  .summary-text span { display: block; color: var(--muted); font-size: .86rem; font-weight: 500; margin-top: 2px; }
+  .summary-toggle { color: var(--green); font-size: .82rem; font-weight: 850; flex: 0 0 auto; }
+  .summary-toggle::after { content: "Open"; }
+  .check-details[open] .summary-toggle { color: var(--muted); }
+  .check-details[open] .summary-toggle::after { content: "Close"; }
+  .check-details[open] summary { background: var(--green-soft); border-bottom: 1px solid var(--line); }
+  .details-body { padding: 16px 18px 19px; }
+  .details-body h4 { margin-top: 0; }
+  .example-box { border-radius: 10px; padding: 11px 13px; margin-top: 10px; border: 1px solid var(--line); background: var(--surface-2); }
+  .example-box p { margin: 0; }
+  .example-label { font-size: .75rem; font-weight: 850; letter-spacing: .05em; text-transform: uppercase; margin-bottom: 4px !important; color: var(--muted); }
+  .example-box.bad { background: var(--red-soft); border-color: #e3aaa3; }
+  .example-box.bad .example-label { color: var(--red); }
+  .example-box.fix { background: var(--green-soft); border-color: #a4cdb9; }
+  .example-box.fix .example-label { color: var(--green-dark); }
+  .example-box blockquote { margin: 0; padding-left: 12px; border-left: 3px solid var(--line-strong); }
+  .guide-steps { list-style: none; padding: 0; margin: 0; counter-reset: guide; display: grid; gap: 11px; }
+  .guide-steps li {
+    counter-increment: guide; position: relative; padding: 14px 16px 14px 58px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow);
+  }
+  .guide-steps li::before {
+    content: counter(guide); position: absolute; left: 15px; top: 14px; width: 30px; height: 30px;
+    display: grid; place-items: center; border-radius: 9px; background: var(--green-soft);
+    color: var(--green-dark); font-weight: 900; font-size: .88rem;
+  }
+  .guide-steps strong { display: block; margin-bottom: 2px; }
+  .traps-box { background: var(--amber-soft); border: 1.5px solid #e0bd58; border-radius: 13px; padding: 17px; margin-top: 20px; color: #3d2a00; }
+  .traps-box h3 { margin-bottom: 8px; }
+  .traps-box ul { margin: 0; padding-left: 21px; }
+  .traps-box li { margin-bottom: 6px; }
+  .flow-legend { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+  .flow-legend span { padding: 5px 10px; border-radius: 999px; font-size: .8rem; font-weight: 800; border: 1.5px solid currentColor; }
+  .flow-legend .lg-accept { color: var(--green-dark); background: var(--green-soft); }
+  .flow-legend .lg-revise { color: #4b3100; background: var(--amber-soft); }
+  .flow-legend .lg-reject { color: #69150f; background: var(--red-soft); }
+  .flow-legend .lg-escalate { color: #0a315c; background: var(--blue-soft); }
+  .flow { display: grid; gap: 6px; max-width: 880px; margin: 0 auto; }
+  .flow-node {
+    width: 100%; text-align: left; border: 1.5px solid var(--line-strong); border-radius: 12px;
+    background: #fff; color: var(--ink); padding: 12px 14px; font: inherit; font-size: .94rem;
+    font-weight: 750; cursor: pointer; line-height: 1.35; min-height: 48px;
+  }
+  .flow-node:hover { border-color: var(--green); background: var(--surface-2); }
+  .flow-node.is-selected { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .flow-node .flow-kicker { display: block; font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 850; margin-bottom: 2px; }
+  .flow-node.decision { border-style: dashed; border-width: 2px; border-color: #71877b; background: #fbfcfa; }
+  .flow-node.outcome { color: #fff; border-width: 2px; }
+  .flow-node.accept { background: var(--green); border-color: var(--green-dark); }
+  .flow-node.revise { background: #8a5b00; border-color: #684500; }
+  .flow-node.reject { background: var(--red); border-color: #7c1710; }
+  .flow-node.escalate { background: var(--blue); border-color: #083866; }
+  .flow-node.process { background: var(--surface-2); }
+  .flow-node.outcome:hover { filter: brightness(1.08); }
+  .flow-arrow { text-align: center; color: var(--muted); font-weight: 850; font-size: .82rem; line-height: 1.4; padding: 1px 0; }
+  .flow-arrow span { display: inline-block; margin-right: 5px; color: var(--green-dark); }
+  .flow-split { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 22px; align-items: center; }
+  .flow-branch { position: relative; display: flex; flex-direction: column; gap: 5px; padding-left: 13px; border-left: 2px solid var(--line-strong); }
+  .branch-label { font-size: .72rem; font-weight: 900; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .flow-branch .flow-node { font-size: .86rem; padding: 9px 11px; min-height: 40px; }
+  .mini-outcomes { display: grid; gap: 5px; }
+  .mini-outcome { border-radius: 8px; padding: 6px 8px; font-size: .78rem; font-weight: 800; border: 1.5px solid currentColor; background: #fff; cursor: pointer; font-family: inherit; }
+  .mini-outcome.reject { color: #69150f; background: var(--red-soft); }
+  .mini-outcome.revise { color: #4b3100; background: var(--amber-soft); }
+  .flow-explain {
+    max-width: 880px; margin: 18px auto 0; border: 1.5px solid #93bde7; border-radius: 12px;
+    background: var(--blue-soft); color: #0a315c; padding: 13px 15px; min-height: 58px;
+  }
+  .flow-explain p { margin: 0; }
+  .flow-help { text-align: center; color: var(--muted); font-size: .86rem; margin: 10px 0 0; }
+  .site-footer {
+    border-top: 1px solid var(--line); background: #eaf0eb; color: var(--muted);
+    padding: 20px clamp(16px, 4vw, 40px); font-size: .86rem;
+  }
+  .site-footer div { max-width: 1180px; margin: 0 auto; display: flex; gap: 14px; justify-content: space-between; flex-wrap: wrap; }
+  .site-footer p { margin: 0; }
+  dialog.print-dialog {
+    width: min(960px, calc(100vw - 32px)); max-width: 960px; max-height: 92vh;
+    padding: 0; border: 0; border-radius: 14px; background: #fff; color: #111;
+    box-shadow: 0 30px 80px rgba(0,0,0,.35); overflow: auto;
+  }
+  dialog.print-dialog::backdrop { background: rgba(8, 20, 15, .62); }
+  .print-toolbar {
+    position: sticky; top: 0; z-index: 2; background: #0c2a20; color: #fff;
+    padding: 12px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .print-toolbar h2 { font-size: 1.02rem; margin: 0; }
+  .print-toolbar .btn { min-height: 38px; border-color: rgba(255,255,255,.6); color: #fff; background: transparent; }
+  .print-toolbar .btn:hover { background: rgba(255,255,255,.12); }
+  .print-toolbar .btn-primary { background: #fff; color: #0c2a20; border-color: #fff; }
+  .print-report { padding: 34px 38px 44px; font-size: 13px; line-height: 1.45; max-width: 880px; margin: 0 auto; }
+  .print-report h1 { font-size: 24px; margin-bottom: 4px; }
+  .print-report h2 { font-size: 16px; margin: 22px 0 6px; padding-bottom: 3px; border-bottom: 1px solid #bbb; }
+  .print-report h3 { font-size: 14px; margin: 15px 0 4px; }
+  .print-report p { margin: 0 0 7px; }
+  .print-report ul { margin: 4px 0 8px; padding-left: 20px; }
+  .print-report table { width: 100%; border-collapse: collapse; margin: 7px 0 10px; }
+  .print-report th, .print-report td { border: 1px solid #bbb; padding: 5px 6px; text-align: left; vertical-align: top; }
+  .print-report th { background: #eef1ee; }
+  .print-meta { display: grid; grid-template-columns: 150px 1fr; gap: 3px 10px; margin: 8px 0 0; }
+  .print-meta dt { font-weight: 700; }
+  .print-meta dd { margin: 0; }
+  .print-principle { border: 1px solid #777; padding: 7px 9px; margin: 12px 0 16px; font-weight: 700; }
+  .print-decision { border: 2px solid #333; padding: 11px 13px; margin: 8px 0 12px; }
+  .print-decision strong { font-size: 21px; display: block; }
+  .print-signoff { margin-top: 26px; }
+  .print-signoff-line { margin-top: 22px; display: grid; grid-template-columns: 1fr 180px; gap: 30px; }
+  .print-signoff-line span { border-bottom: 1px solid #333; min-height: 24px; display: block; }
+  .print-signoff-line small { display: block; margin-top: 3px; }
+  .print-corrected { white-space: pre-wrap; border: 1px solid #bbb; padding: 8px; background: #fafafa; }
+  @media (max-width: 860px) {
+    .field-grid.two, .stake-grid, .hint-grid, .side-grid { grid-template-columns: 1fr; }
+    .tablist { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .tab { border-left: 1px solid var(--line); }
+    .tab:nth-child(odd) { border-left: 0; }
+    .flow-split { grid-template-columns: 1fr; gap: 8px; }
+    .flow-branch { margin-left: 18px; border-left: 0; border-top: 2px solid var(--line-strong); padding: 8px 0 0 0; }
+    .claims-wrap { border: 0; overflow: visible; }
+    .claims-table, .claims-table tbody, .claims-table tr, .claims-table th, .claims-table td { display: block; width: 100%; }
+    .claims-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+    .claims-table tbody tr { border: 1px solid var(--line); border-left-width: 5px; border-radius: 11px; margin-bottom: 12px; padding: 10px; background: #fff; }
+    .claims-table th, .claims-table td { border: 0; padding: 6px 0; }
+    .claims-table td::before { content: attr(data-label); display: block; color: var(--muted); font-size: .75rem; font-weight: 850; letter-spacing: .03em; text-transform: uppercase; margin-bottom: 3px; }
+    .claims-table .claim-number::before { content: none; }
+    .claim-number { font-size: .95rem; padding-bottom: 2px !important; }
+    .row-actions button { min-height: 38px; }
+    .check-head { flex-wrap: wrap; }
+    .check-help-link { margin-left: 43px; }
+    .section-toolbar, .checks-header { align-items: flex-start; }
+    .print-report { padding: 22px 18px 34px; }
+  }
+  @media (max-width: 520px) {
+    body { font-size: 16px; }
+    .brand p { font-size: .86rem; }
+    .page-head { gap: 12px; }
+    .head-actions { width: 100%; }
+    .head-actions .btn { flex: 1 1 auto; }
+    .step { padding: 16px; }
+    .step-head { gap: 10px; }
+    .step-number { width: 36px; height: 36px; border-radius: 10px; }
+    .decision-symbol { width: 50px; height: 50px; font-size: 1.55rem; }
+    .tab { font-size: .82rem; padding: 8px 5px; min-height: 52px; }
+    .print-toolbar { flex-wrap: wrap; }
+  }
+  @media print {
+    @page { margin: 14mm; }
+    body { background: #fff !important; color: #000 !important; font-size: 11pt; }
+    body > *:not(#printDialog) { display: none !important; }
+    dialog.print-dialog {
+      display: block !important; position: static !important; width: auto !important;
+      max-width: none !important; max-height: none !important; border: 0 !important;
+      box-shadow: none !important; border-radius: 0 !important; overflow: visible !important;
+      padding: 0 !important; margin: 0 !important;
+    }
+    dialog.print-dialog::backdrop { display: none !important; }
+    .print-toolbar { display: none !important; }
+    .print-report { padding: 0 !important; max-width: none !important; font-size: 10.5pt; }
+    .print-report h2 { break-after: avoid; }
+    .print-report table, .print-decision, .print-corrected, .print-signoff { break-inside: avoid; }
+    .print-report th { background: #eee !important; print-color-adjust: exact; }
+  }
+</style>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="app-header">
+  <div class="header-inner">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">SV</span>
+      <div>
+        <h1>RAG Source Verifier</h1>
+        <p>Check one answer against the passages it came from.</p>
+      </div>
+    </div>
+    <span class="local-badge">All data stays in this browser</span>
+  </div>
+  <p class="principle">Hints help you look. They do not prove anything. You decide.</p>
+</header>
+<nav class="tabbar" aria-label="Main sections">
+  <div class="tablist" role="tablist" aria-label="Sections">
+    <button class="tab" id="tab-audit" role="tab" aria-selected="true" aria-controls="panel-audit" tabindex="0">1. Audit Tool</button>
+    <button class="tab" id="tab-checks" role="tab" aria-selected="false" aria-controls="panel-checks" tabindex="-1">2. The 7 Checks</button>
+    <button class="tab" id="tab-guide" role="tab" aria-selected="false" aria-controls="panel-guide" tabindex="-1">3. Step-by-Step Guide</button>
+    <button class="tab" id="tab-flow" role="tab" aria-selected="false" aria-controls="panel-flow" tabindex="-1">4. Decision Flow</button>
+  </div>
+</nav>
+<main id="main">
+  <section class="tab-panel" id="panel-audit" role="tabpanel" aria-labelledby="tab-audit" tabindex="0">
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Tab 1</p>
+        <h2>Audit Tool</h2>
+        <p class="lead">Check one answer against the passages it came from. Work in order. Your notes and report stay on this device.</p>
+      </div>
+      <div class="head-actions">
+        <button class="btn btn-primary" type="button" id="loadSample">Load sample</button>
+        <button class="btn" type="button" id="clearAudit">Start over</button>
+      </div>
+    </div>
+    <div class="why-note"><strong>Why this matters:</strong> In healthcare, finance, and legal work, acting on unsupported AI answers can cause real harm.</div>
+    <div class="sample-note" id="sampleNote" hidden>
+      <p><strong>Practice sample loaded.</strong> It is built to fail. Look for the missing context, strong words, and claims with no source. Change anything to see the result update.</p>
+      <button class="btn btn-small" type="button" data-scroll-result>Go to result</button>
+    </div>
+
+    <section class="step" id="step-0" aria-labelledby="step0Heading">
+      <div class="step-head">
+        <span class="step-number" aria-hidden="true">0</span>
+        <div>
+          <h3 id="step0Heading">Set the scene and check relevance</h3>
+          <p>Start with the question and the answer. Then mark each passage for relevance.</p>
+        </div>
+      </div>
+
+      <div class="field-grid two">
+        <div class="field">
+          <label for="questionInput">Question the user asked</label>
+          <textarea id="questionInput" rows="3" placeholder="Example: Can our clinic switch patients to drug Y to reduce side effects?"></textarea>
+          <p class="hint-text">Copy the exact question. Support is judged against what was asked.</p>
+        </div>
+        <div class="field">
+          <label for="answerInput">RAG answer</label>
+          <textarea id="answerInput" rows="7" placeholder="Paste the full answer exactly as received."></textarea>
+          <p class="hint-text">Keep the original wording. Do not edit it in place.</p>
+        </div>
+      </div>
+
+      <fieldset class="stakes-fieldset">
+        <legend>Stakes level</legend>
+        <p class="field-help">How bad would a wrong answer be?</p>
+        <div class="stake-grid">
+          <label class="stake-option">
+            <input type="radio" name="stakes" value="low">
+            <strong>Low</strong>
+            <span>A wrong answer causes little harm. It is easy to correct.</span>
+          </label>
+          <label class="stake-option">
+            <input type="radio" name="stakes" value="medium">
+            <strong>Medium</strong>
+            <span>A wrong answer could mislead a decision or cost time or money.</span>
+          </label>
+          <label class="stake-option">
+            <input type="radio" name="stakes" value="high">
+            <strong>High</strong>
+            <span>A wrong answer could affect health, money, safety, or legal rights.</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="subsection-head">
+        <div>
+          <h4>Source passages</h4>
+          <p>Add 1 to 6 passages. Give each one a title or ID if you can.</p>
+        </div>
+        <button class="btn btn-small" type="button" id="addPassage">+ Add passage</button>
+      </div>
+      <div class="passages-list" id="passagesList"></div>
+      <p class="hint-text" id="passageLimitNote">You can add up to 6 passages.</p>
+      <div class="gate-notice" id="gateNotice" hidden>
+        <p>All passages are marked No. The audit stops here.</p>
+        <button class="btn btn-small" type="button" data-scroll-result>Show result</button>
+      </div>
+    </section>
+    <section class="step" id="step-1" aria-labelledby="step1Heading">
+      <div class="step-head">
+        <span class="step-number" aria-hidden="true">1</span>
+        <div>
+          <h3 id="step1Heading">Split the answer into claims</h3>
+          <p>One claim per sentence is a good start. Edit, merge, or split them.</p>
+        </div>
+      </div>
+      <div class="section-toolbar">
+        <div class="btn-row">
+          <button class="btn btn-primary" type="button" id="splitClaims">Split answer into claims</button>
+          <button class="btn" type="button" id="addClaim">+ Add claim</button>
+        </div>
+        <span class="hint-text" id="claimCountText">No claims yet.</span>
+      </div>
+      <div class="empty-state" id="claimsEmpty">
+        <p>No claims yet. Paste the answer above, then split it into claims.</p>
+      </div>
+      <div class="claims-wrap" id="claimsTableWrap" hidden>
+        <table class="claims-table" aria-label="Claims table">
+          <thead>
+            <tr>
+              <th scope="col">Claim</th>
+              <th scope="col">Claim text</th>
+              <th scope="col">Supporting passage</th>
+              <th scope="col">Status</th>
+              <th scope="col">Word match</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="claimsBody"></tbody>
+        </table>
+      </div>
+      <p class="hint-text">Word match is a rough text check. Low scores say “Look closely”. They are not proof.</p>
+    </section>
+
+    <section class="step" id="step-2" aria-labelledby="step2Heading">
+      <div class="step-head">
+        <span class="step-number" aria-hidden="true">2</span>
+        <div>
+          <h3 id="step2Heading">Run the 7 checks</h3>
+          <p>Use the checklist for each claim. Add a note when something needs attention.</p>
+        </div>
+      </div>
+      <div class="checks-header">
+        <p class="field-help" style="margin:0;max-width:620px">A Pass means you found no problem. Fail means you found one. Not sure means you need help or a better source.</p>
+        <div class="progress-wrap">
+          <p class="progress-label" id="checkProgress">Check 1 of 7</p>
+          <progress id="checkProgressBar" value="0" max="7" aria-label="Checks completed">0 of 7</progress>
+        </div>
+      </div>
+      <div class="checks-list" id="checksList"></div>
+      <div class="checks-footer">
+        <button class="btn btn-small" type="button" id="openCheckLibrary">Read the 7 Checks</button>
+      </div>
+    </section>
+
+    <section class="step" id="hintsSection" aria-labelledby="hintsHeading">
+      <div class="hints-intro">
+        <div>
+          <p class="eyebrow">Simple text matching</p>
+          <h3 id="hintsHeading">Hints, not proof</h3>
+          <p>These hints run in this browser. They compare words. They do not understand meaning. Read the full passages yourself.</p>
+        </div>
+        <span class="hint-badge">Hints help you look</span>
+      </div>
+      <div class="hint-grid">
+        <article class="hint-card">
+          <h4>New numbers, dates, or names <span class="hint-badge">Hint, not proof</span></h4>
+          <p class="hint-copy">Facts in the answer that do not appear in the passages you are using.</p>
+          <div id="factHint"></div>
+        </article>
+        <article class="hint-card">
+          <h4>Low word match <span class="hint-badge">Hint, not proof</span></h4>
+          <p class="hint-copy">A rough overlap score for each claim and its best passage.</p>
+          <div id="overlapHint"></div>
+        </article>
+        <article class="hint-card">
+          <h4>Missing hedge words <span class="hint-badge">Hint, not proof</span></h4>
+          <p class="hint-copy">Words in a passage that make it less certain, but are absent from the answer.</p>
+          <div id="hedgeHint"></div>
+        </article>
+        <article class="hint-card">
+          <h4>Strong words in the answer <span class="hint-badge">Hint, not proof</span></h4>
+          <p class="hint-copy">Words like “all” or “never” that the passages do not use.</p>
+          <div id="strongHint"></div>
+        </article>
+      </div>
+      <div class="side-by-side">
+        <div class="side-by-side-head">
+          <div>
+            <h4>Answer and passages, side by side <span class="hint-badge">Hint, not proof</span></h4>
+            <p>Matching words are highlighted. Colours show only word matches and simple flags.</p>
+          </div>
+          <div class="mark-legend" aria-label="Colour key">
+            <span><i class="legend-match"></i> Word also in the answer</span>
+            <span><i class="legend-hedge"></i> Hedge or limit</span>
+            <span><i class="legend-strong"></i> Strong word</span>
+            <span><i class="legend-fact"></i> New fact</span>
+          </div>
+        </div>
+        <div class="side-grid">
+          <div class="side-col">
+            <h5>Answer</h5>
+            <div class="text-preview" id="answerPreview"></div>
+          </div>
+          <div class="side-col">
+            <h5>Passages in use</h5>
+            <div id="passagePreview"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section class="step" id="resultSection" aria-labelledby="resultHeading">
+      <div class="step-head">
+        <span class="step-number" aria-hidden="true">3</span>
+        <div>
+          <h3 id="resultHeading">Result</h3>
+          <p>The app applies the decision rules. You stay responsible for the final call.</p>
+        </div>
+      </div>
+      <div id="decisionAnnounce" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+      <div class="decision-box decision-incomplete" id="decisionBox" tabindex="-1"></div>
+      <div class="fix-panel" id="fixPanel" hidden></div>
+      <div class="second-reviewer-card" id="secondReviewerCard" hidden>
+        <h4>High stakes: second reviewer sign-off</h4>
+        <p>A second person must read the answer, the passages, and this audit before you can accept the answer.</p>
+        <label class="check-line">
+          <input type="checkbox" id="secondReviewer">
+          <span>A second reviewer has checked this audit and agrees with the decision.</span>
+        </label>
+      </div>
+    </section>
+
+    <section class="step" id="exportSection" aria-labelledby="exportHeading">
+      <div class="step-head">
+        <span class="step-number" aria-hidden="true">4</span>
+        <div>
+          <h3 id="exportHeading">Export the audit</h3>
+          <p>Make a record of the question, answer, passages, claims, checks, notes, and decision.</p>
+        </div>
+      </div>
+      <div class="export-box">
+        <div class="reviewer-field">
+          <label for="reviewerName">Reviewer name</label>
+          <input type="text" id="reviewerName" placeholder="Your name" autocomplete="name">
+          <p class="hint-text">This name appears on the report and the sign-off line.</p>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" type="button" id="downloadReport">Download report (.md)</button>
+          <button class="btn" type="button" id="openPrintView">Print-friendly view</button>
+        </div>
+        <div class="signoff-line">
+          <p><strong>Sign-off</strong></p>
+          <p>Reviewer: <span class="signoff-rule" id="signoffName">____________________</span></p>
+          <p>Date: <span class="signoff-rule">____________________</span></p>
+          <p class="hint-text">Keep this report with the original answer and passages. If you revise the answer, audit the new text again.</p>
+        </div>
+        <p class="export-note">The report is made in this browser. Nothing is uploaded or sent to another service.</p>
+      </div>
+    </section>
+  </section>
+
+  <section class="tab-panel" id="panel-checks" role="tabpanel" aria-labelledby="tab-checks" tabindex="0" hidden>
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Tab 2</p>
+        <h2>The 7 Checks</h2>
+        <p class="lead">Open each card for what to check, a bad example, and a way to fix it. Use these checks on every claim.</p>
+      </div>
+    </div>
+    <div class="why-note"><strong>Keep it claim by claim:</strong> a fluent answer can still be wrong. A citation can still point to the wrong place.</div>
+    <div class="check-library" id="checkLibrary"></div>
+  </section>
+  <section class="tab-panel" id="panel-guide" role="tabpanel" aria-labelledby="tab-guide" tabindex="0" hidden>
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Tab 3</p>
+        <h2>Step-by-Step Guide</h2>
+        <p class="lead">A simple path for a careful review. Take your time. Shortcuts create risk.</p>
+      </div>
+    </div>
+    <div class="why-note"><strong>Why this matters:</strong> In healthcare, finance, and legal work, acting on unsupported AI answers can cause real harm.</div>
+    <ol class="guide-steps">
+      <li><strong>Read the question first, then the answer.</strong>Keep the question in front of you. It sets the scope.</li>
+      <li><strong>Read every passage fully, not only the highlighted part.</strong>Look for limits, names, dates, and exceptions.</li>
+      <li><strong>Relevance gate: drop off-topic passages.</strong>If a passage is only partly relevant, use only the relevant part and write a note.</li>
+      <li><strong>Do not guess when a passage is vague.</strong>Mark “Not sure”. Find the original document or ask a second reviewer.</li>
+      <li><strong>Split the answer into single claims.</strong>One fact or relationship per claim is easiest to check.</li>
+      <li><strong>Match each claim to an exact sentence in a passage.</strong>No sentence found means the claim is unsupported.</li>
+      <li><strong>Run the 7 checks on each claim.</strong>Record Pass, Fail, or Not sure. Add notes.</li>
+      <li><strong>If passages disagree, follow Check 7.</strong>Do not silently pick one. State the conflict.</li>
+      <li><strong>Set the stakes level and apply the decision rules.</strong>The same support may be enough at Low stakes but not at High stakes.</li>
+      <li><strong>Write notes and export the report.</strong>Keep it with the answer. If you revise, check the new text again.</li>
+    </ol>
+    <div class="traps-box">
+      <h3>Common traps</h3>
+      <ul>
+        <li>A confident tone is not evidence.</li>
+        <li>A correct-sounding answer can still be unsupported.</li>
+        <li>A real citation can still be wrong.</li>
+        <li>True facts from outside the passages still count as unsupported for this audit.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="tab-panel" id="panel-flow" role="tabpanel" aria-labelledby="tab-flow" tabindex="0" hidden>
+    <div class="page-head">
+      <div>
+        <p class="eyebrow">Tab 4</p>
+        <h2>Decision Flow</h2>
+        <p class="lead">Follow the path from the answer to a decision. Click any box for a one-line explanation.</p>
+      </div>
+    </div>
+    <div class="flow-legend" aria-label="Colour key">
+      <span class="lg-accept">Green: Accept</span>
+      <span class="lg-revise">Yellow: Revise</span>
+      <span class="lg-reject">Red: Reject</span>
+      <span class="lg-escalate">Blue: Escalate</span>
+    </div>
+    <div class="flow" id="flowDiagram">
+      <button class="flow-node process" type="button" data-explain="Begin with the answer and the passages the system used.">
+        <span class="flow-kicker">Start</span>Receive RAG answer
+      </button>
+      <div class="flow-arrow" aria-hidden="true">↓</div>
+      <div class="flow-split">
+        <button class="flow-node decision" type="button" data-explain="If every passage is marked No, stop. There is no support to check.">
+          <span class="flow-kicker">Decision</span>Any relevant passage?
+        </button>
+        <div class="flow-branch">
+          <span class="branch-label">No</span>
+          <button class="flow-node outcome reject" type="button" data-explain="Do not use the answer. Look for new sources or ask a person who knows the subject.">
+            <span class="flow-kicker">Outcome</span>REJECT: no relevant source
+          </button>
+        </div>
+      </div>
+      <div class="flow-arrow"><span>Yes</span>↓</div>
+      <button class="flow-node process" type="button" data-explain="One sentence can hide more than one claim. Split the answer into single claims.">
+        <span class="flow-kicker">Step</span>Split answer into claims
+      </button>
+      <div class="flow-arrow" aria-hidden="true">↓</div>
+      <div class="flow-split">
+        <button class="flow-node decision" type="button" data-explain="A claim with no matching words in a passage is not supported.">
+          <span class="flow-kicker">Decision</span>Every claim matched to a passage?
+        </button>
+        <div class="flow-branch">
+          <span class="branch-label">No</span>
+          <button class="flow-node outcome revise" type="button" data-explain="A claim with no source needs a source or must be removed.">
+            <span class="flow-kicker">Next</span>Mark unsupported
+          </button>
+        </div>
+      </div>
+      <div class="flow-arrow"><span>Continue</span>↓</div>
+      <button class="flow-node process" type="button" data-explain="Check each claim for support, exact facts, context, meaning, scope, citations, and conflicts.">
+        <span class="flow-kicker">Step</span>Run the 7 checks
+      </button>
+      <div class="flow-arrow" aria-hidden="true">↓</div>
+      <div class="flow-split">
+        <button class="flow-node decision" type="button" data-explain="If any check is Not sure, do not accept the answer. Get help or find the source.">
+          <span class="flow-kicker">Decision</span>Any “Not sure”?
+        </button>
+        <div class="flow-branch">
+          <span class="branch-label">Yes</span>
+          <button class="flow-node outcome escalate" type="button" data-explain="Hold the answer. Get the original source or a second reviewer, then check again.">
+            <span class="flow-kicker">Outcome</span>ESCALATE: original source / second reviewer, then re-check
+          </button>
+        </div>
+      </div>
+      <div class="flow-arrow"><span>No, continue</span>↓</div>
+      <div class="flow-split">
+        <button class="flow-node decision" type="button" data-explain="A Critical fail changes the meaning or could cause harm.">
+          <span class="flow-kicker">Decision</span>Any Critical fail?
+        </button>
+        <div class="flow-branch">
+          <span class="branch-label">Yes</span>
+          <div class="mini-outcomes">
+            <button class="mini-outcome reject" type="button" data-explain="At High stakes, a Critical fail means REJECT.">High stakes: REJECT</button>
+            <button class="mini-outcome revise" type="button" data-explain="At Low or Medium stakes, a Critical fail means REVISE.">Otherwise: REVISE</button>
+          </div>
+        </div>
+      </div>
+      <div class="flow-arrow"><span>No, continue</span>↓</div>
+      <div class="flow-split">
+        <button class="flow-node decision" type="button" data-explain="A small fix or a claim with no source still blocks acceptance.">
+          <span class="flow-kicker">Decision</span>Any Minor fail or unsupported claim?
+        </button>
+        <div class="flow-branch">
+          <span class="branch-label">Yes</span>
+          <button class="flow-node outcome revise" type="button" data-explain="Fix the answer, then run all checks again on the new text.">
+            <span class="flow-kicker">Outcome</span>REVISE: fix, then re-run checks
+          </button>
+        </div>
+      </div>
+      <div class="flow-arrow"><span>No, continue</span>↓</div>
+      <button class="flow-node process" type="button" data-explain="Every check passes and every claim is supported.">
+        <span class="flow-kicker">Step</span>All pass
+      </button>
+      <div class="flow-arrow" aria-hidden="true">↓</div>
+      <div class="flow-split">
+        <button class="flow-node decision" type="button" data-explain="At High stakes, a second reviewer must sign off before ACCEPT.">
+          <span class="flow-kicker">Decision</span>High stakes?
+        </button>
+        <div class="flow-branch">
+          <span class="branch-label">Yes</span>
+          <button class="flow-node process" type="button" data-explain="A second person reads the answer and the sources, then signs off.">
+            <span class="flow-kicker">Required</span>Second reviewer sign-off
+          </button>
+        </div>
+      </div>
+      <div class="flow-arrow"><span>Then</span>↓</div>
+      <button class="flow-node outcome accept" type="button" data-explain="Use the answer. Keep the audit report on file.">
+        <span class="flow-kicker">Outcome</span>ACCEPT
+      </button>
+    </div>
+    <div class="flow-explain" id="flowExplain" aria-live="polite">
+      <p>Select any box to see what it means.</p>
+    </div>
+    <p class="flow-help">The flow shows the rules. You still make the final call.</p>
+  </section>
+</main>
+<footer class="site-footer">
+  <div>
+    <p><strong>RAG Source Verifier</strong> · A local checklist for human reviewers.</p>
+    <p>No backend. No API keys. No outside services. Hints help you look. They do not prove anything.</p>
+  </div>
+</footer>
+
+<dialog class="print-dialog" id="printDialog" aria-labelledby="printTitle">
+  <div class="print-toolbar">
+    <h2 id="printTitle">Print-friendly audit report</h2>
+    <div class="btn-row">
+      <button class="btn btn-primary btn-small" type="button" id="printNow">Print</button>
+      <button class="btn btn-small" type="button" id="closePrintView">Close</button>
+    </div>
+  </div>
+  <div class="print-report" id="printReport"></div>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<noscript><p style="padding:20px;max-width:900px;margin:0 auto">This app needs JavaScript to run. It still works only on this device.</p></noscript>
+
+<script>
+"use strict";
+
+const MAX_PASSAGES = 6;
+const STORAGE_KEY = "rag-source-verifier-v1";
+const CHECK_DEFS = [
+  {
+    id: 1,
+    name: "Unsupported claims",
+    short: "Every claim must appear in a passage.",
+    what: "Every factual part of the answer must appear in at least one passage. A fluent phrase can hide a new claim.",
+    passage: "The drug was tested on 200 adults for 12 weeks.",
+    bad: "The drug is safe for long-term use.",
+    fix: "Remove the claim, or change to “The drug was tested on 200 adults for 12 weeks. Long-term safety is not stated.”"
+  },
+  {
+    id: 2,
+    name: "Exact facts",
+    short: "Numbers, dates, names, units, and amounts must match exactly.",
+    what: "Check every number, date, name, unit, and amount. A small change can change the meaning.",
+    passage: "Revenue grew 4.2% in Q3 2023.",
+    bad: "Revenue grew 42% in 2023.",
+    fix: "“Revenue grew 4.2% in Q3 2023.”"
+  },
+  {
+    id: 3,
+    name: "Missing context",
+    short: "Conditions, limits, and exceptions must not be dropped.",
+    what: "Look for who, when, under what conditions, and with what exceptions. A true sentence can still mislead if it drops a limit.",
+    passage: "Employees may take leave after 1 year of service, except in the probation period.",
+    bad: "Employees can take leave.",
+    fix: "“Employees may take leave after 1 year of service, except during probation.”"
+  },
+  {
+    id: 4,
+    name: "Misinterpretation",
+    short: "The meaning must not change (maybe turned into certain, link turned into cause, negative turned into positive).",
+    what: "Check the direction of the claim. Watch for “may” changed to “is”, a link changed to a cause, or a negative changed to a positive.",
+    passage: "Patients who took the pill also had lower blood pressure.",
+    bad: "The pill lowers blood pressure.",
+    fix: "“Patients who took the pill also had lower blood pressure. The passage does not say the pill caused it.”"
+  },
+  {
+    id: 5,
+    name: "Over-generalizing",
+    short: "The answer must not stretch beyond the group, place, or time in the passage.",
+    what: "Compare the group, place, and time in the answer with the passage. Do not turn a small study into a global rule.",
+    passage: "In a 2021 study of UK nurses, 30% reported burnout.",
+    bad: "30% of healthcare workers worldwide have burnout.",
+    fix: "“In a 2021 study of UK nurses, 30% reported burnout.”"
+  },
+  {
+    id: 6,
+    name: "Citation match",
+    short: "The cited passage must really say what the answer says it says.",
+    what: "Open the cited source and read it. The citation must point to the passage that states the claim, not just to a related passage.",
+    passage: "",
+    bad: "Answer cites “Passage 2” for a claim that is only in Passage 4.",
+    fix: "Re-link to the correct passage or remove the claim."
+  },
+  {
+    id: 7,
+    name: "Conflicts and freshness",
+    short: "If passages disagree, or a passage is old or replaced, the answer must say so.",
+    what: "Look for passages that disagree or for an older passage that a newer one replaced. The answer must state the conflict, not silently pick one.",
+    passage: "Passage A (2019): “Limit is $10,000.” Passage B (2024): “Limit is $15,000.”",
+    bad: "The limit is $10,000.",
+    fix: "Use the newest valid source, or state both and explain the difference."
+  }
+];
+const HEDGE_TERMS = ["in some cases", "not statistically significant", "may", "might", "could", "unless", "except", "only", "approximately"];
+const STRONG_TERMS = ["always", "never", "proves", "proven", "guarantees", "guaranteed", "all", "every"];
+const STOPWORDS = new Set(("a an the and or but if then than so to of in on at for from by with without into over under about as is are was were be been being have has had do does did not no yes this that these those it its it's we our you your they their he she his her i me my mine us them there here what which who whom whose when where why how can could may might must should would will shall just also very more most much many some any each every all both few own same other such only own too now new old".split(" ")));
+const NAME_STOPWORDS = new Set(("the this that these those it we they he she his her our your my a an in on at for to of and but or if when while after before however yes no not all every drug".split(" ")));
+let state = null;
+let uidCounter = 0;
+let saveTimer = 0;
+let refreshTimer = 0;
+let toastTimer = 0;
+let gateWasActive = false;
+let lastAnnouncedDecision = "";
+function byId(id) { return document.getElementById(id); }
+function uid(prefix) {
+  uidCounter += 1;
+  return prefix + Date.now().toString(36) + uidCounter.toString(36);
+}
+function escapeHtml(value) {
+  return String(value == null ? "" : value).replace(/[&<>"']/g, function (ch) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+  });
+}
+function escapeAttr(value) { return escapeHtml(value); }
+function escapeRegExp(value) { return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function normalizeForCompare(value) {
+  return String(value || "").toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9%]+/g, " ").replace(/\s+/g, " ").trim();
+}
+function formatDate(date) {
+  const d = date || new Date();
+  return d.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+}
+function formatDateTime(date) {
+  const d = date || new Date();
+  return d.toLocaleString(undefined, { year: "numeric", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+function titleCase(value) {
+  return String(value || "").replace(/[-_]/g, " ").replace(/\b\w/g, function (c) { return c.toUpperCase(); });
+}
+function statusLabel(value) {
+  return { pass: "Pass", fail: "Fail", "not-sure": "Not sure", supported: "Supported", partly: "Partly", "not-found": "Not found", yes: "Yes", no: "No" }[value] || "Not set";
+}
+function makePassage(data) {
+  const d = data || {};
+  return {
+    id: d.id || uid("p"),
+    title: d.title || "",
+    text: d.text || "",
+    relevance: ["yes", "partly", "no"].includes(d.relevance) ? d.relevance : ""
+  };
+}
+function makeClaim(data) {
+  const d = data || {};
+  return {
+    id: d.id || uid("c"),
+    text: d.text || "",
+    passageId: d.passageId || "",
+    status: ["supported", "partly", "not-found"].includes(d.status) ? d.status : ""
+  };
+}
+function createInitialState() {
+  return {
+    question: "",
+    answer: "",
+    stakes: "medium",
+    passages: [makePassage()],
+    claims: [],
+    checks: CHECK_DEFS.map(function () { return { status: "", severity: "", notes: "" }; }),
+    secondReviewer: false,
+    reviewer: "",
+    correctedAnswer: "",
+    sampleLoaded: false,
+    updatedAt: null
+  };
+}
+function normalizeState(raw) {
+  const base = createInitialState();
+  if (!raw || typeof raw !== "object") return base;
+  const out = Object.assign(base, {
+    question: typeof raw.question === "string" ? raw.question : "",
+    answer: typeof raw.answer === "string" ? raw.answer : "",
+    stakes: ["low", "medium", "high"].includes(raw.stakes) ? raw.stakes : "medium",
+    secondReviewer: !!raw.secondReviewer,
+    reviewer: typeof raw.reviewer === "string" ? raw.reviewer : "",
+    correctedAnswer: typeof raw.correctedAnswer === "string" ? raw.correctedAnswer : "",
+    sampleLoaded: !!raw.sampleLoaded,
+    updatedAt: raw.updatedAt || null
+  });
+  if (Array.isArray(raw.passages)) {
+    out.passages = raw.passages.slice(0, MAX_PASSAGES).map(makePassage);
+  }
+  if (!out.passages.length) out.passages = [makePassage()];
+  if (Array.isArray(raw.claims)) out.claims = raw.claims.map(makeClaim);
+  if (Array.isArray(raw.checks)) {
+    out.checks = CHECK_DEFS.map(function (def, i) {
+      const c = raw.checks[i] || {};
+      return {
+        status: ["pass", "fail", "not-sure"].includes(c.status) ? c.status : "",
+        severity: ["minor", "critical"].includes(c.severity) ? c.severity : "",
+        notes: typeof c.notes === "string" ? c.notes : ""
+      };
+    });
+  }
+  return out;
+}
+function loadSavedState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createInitialState();
+    return normalizeState(JSON.parse(raw));
+  } catch (error) {
+    return createInitialState();
+  }
+}
+function saveStateSoon() {
+  state.updatedAt = new Date().toISOString();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveStateNow, 280);
+}
+function saveStateNow() {
+  clearTimeout(saveTimer);
+  try {
+    state.updatedAt = new Date().toISOString();
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (error) { /* The app still works without storage. */ }
+}
+function relevantPassages() {
+  return state.passages.filter(function (p) { return p.text.trim() && p.relevance !== "no"; });
+}
+function usablePassages() {
+  return state.passages.filter(function (p) { return p.text.trim(); });
+}
+function isAllNo() {
+  const list = usablePassages();
+  return list.length > 0 && list.every(function (p) { return p.relevance === "no"; });
+}
+function findPassage(id) {
+  return state.passages.find(function (p) { return p.id === id; }) || null;
+}
+function passageNumber(id) {
+  const index = state.passages.findIndex(function (p) { return p.id === id; });
+  return index >= 0 ? index + 1 : 0;
+}
+function passageLabel(p) {
+  const n = passageNumber(p.id);
+  return "P" + n + (p.title.trim() ? " · " + p.title.trim() : "");
+}
+function claimHasValidSource(claim) {
+  const p = findPassage(claim.passageId);
+  return !!p && p.relevance !== "no" && !!String(p.text || "").trim();
+}
+function claimHasValidSourceIn(claim, passages) {
+  const p = (passages || []).find(function (item) { return item.id === claim.passageId; });
+  return !!p && p.relevance !== "no" && !!String(p.text || "").trim();
+}
+function claimSourceLabel(claim) {
+  const p = findPassage(claim.passageId);
+  if (!p) return "No passage / not found";
+  return "P" + passageNumber(p.id) + (p.title.trim() ? " — " + p.title.trim() : "");
+}
+function getStakesLabel() { return titleCase(state.stakes || "medium"); }
+function activateTab(name, focusTab) {
+  const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+  const panels = { audit: "panel-audit", checks: "panel-checks", guide: "panel-guide", flow: "panel-flow" };
+  tabs.forEach(function (tab) {
+    const selected = tab.id === "tab-" + name;
+    tab.setAttribute("aria-selected", selected ? "true" : "false");
+    tab.tabIndex = selected ? 0 : -1;
+    if (selected && focusTab) tab.focus();
+  });
+  Object.keys(panels).forEach(function (key) {
+    const panel = byId(panels[key]);
+    if (panel) panel.hidden = key !== name;
+  });
+}
+function initTabs() {
+  const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+  tabs.forEach(function (tab) {
+    tab.addEventListener("click", function () {
+      activateTab(tab.id.replace("tab-", ""), false);
+    });
+    tab.addEventListener("keydown", function (event) {
+      const index = tabs.indexOf(tab);
+      let next = -1;
+      if (event.key === "ArrowRight") next = (index + 1) % tabs.length;
+      if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length;
+      if (event.key === "Home") next = 0;
+      if (event.key === "End") next = tabs.length - 1;
+      if (next >= 0) {
+        event.preventDefault();
+        activateTab(tabs[next].id.replace("tab-", ""), true);
+      }
+    });
+  });
+}
+function showToast(message) {
+  const toast = byId("toast");
+  toast.textContent = message;
+  toast.classList.add("is-visible");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { toast.classList.remove("is-visible"); }, 3000);
+}
+function syncStaticInputs() {
+  byId("questionInput").value = state.question;
+  byId("answerInput").value = state.answer;
+  byId("reviewerName").value = state.reviewer;
+  byId("secondReviewer").checked = !!state.secondReviewer;
+  document.querySelectorAll('input[name="stakes"]').forEach(function (input) {
+    input.checked = input.value === state.stakes;
+  });
+  byId("signoffName").textContent = state.reviewer.trim() || "____________________";
+  byId("sampleNote").hidden = !state.sampleLoaded;
+  byId("secondReviewerCard").hidden = state.stakes !== "high";
+}
+function updateGateVisibility() {
+  const allNo = isAllNo();
+  byId("gateNotice").hidden = !allNo;
+  byId("step-1").hidden = allNo;
+  byId("step-2").hidden = allNo;
+  byId("hintsSection").hidden = allNo;
+  if (allNo && !gateWasActive) {
+    setTimeout(function () { scrollToResult(); }, 120);
+  }
+  gateWasActive = allNo;
+}
+function scrollToResult() {
+  const section = byId("resultSection");
+  section.scrollIntoView({ behavior: "smooth", block: "start" });
+  setTimeout(function () { byId("decisionBox").focus({ preventScroll: true }); }, 280);
+}
+function scheduleRefresh(includeHints) {
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(function () {
+    if (includeHints !== false) updateHints();
+    updateDecision();
+    updateCheckProgress();
+    saveStateSoon();
+  }, 240);
+}
+function refreshFromState(options) {
+  const opts = options || {};
+  syncStaticInputs();
+  renderPassages();
+  renderClaims();
+  renderChecks();
+  updateHints();
+  updateDecision();
+  updateCheckProgress();
+  updateGateVisibility();
+  if (opts.scrollTop) window.scrollTo({ top: 0, behavior: "smooth" });
+}
+function renderPassages() {
+  const list = byId("passagesList");
+  list.innerHTML = state.passages.map(function (p, index) {
+    const ignored = p.relevance === "no";
+    const partly = p.relevance === "partly";
+    return '<article class="passage-card' + (ignored ? " is-ignored" : "") + '" data-passage-id="' + escapeAttr(p.id) + '">' +
+      '<div class="passage-top">' +
+        '<span class="passage-id">Passage ' + (index + 1) + '</span>' +
+        '<button class="btn btn-small btn-quiet remove-passage" type="button" data-remove-passage="' + escapeAttr(p.id) + '"' + (state.passages.length <= 1 ? " disabled" : "") + ' aria-label="Remove passage ' + (index + 1) + '">Remove</button>' +
+      '</div>' +
+      '<div class="passage-content">' +
+        '<div class="field">' +
+          '<label for="passage-title-' + escapeAttr(p.id) + '">Title or ID (optional)</label>' +
+          '<input type="text" id="passage-title-' + escapeAttr(p.id) + '" data-field="title" value="' + escapeAttr(p.title) + '" placeholder="Example: Trial summary, P1, or policy version">' +
+        '</div>' +
+        '<div class="field">' +
+          '<label for="passage-text-' + escapeAttr(p.id) + '">Passage text</label>' +
+          '<textarea id="passage-text-' + escapeAttr(p.id) + '" data-field="text" rows="4" placeholder="Paste the passage exactly as the RAG system received it.">' + escapeHtml(p.text) + '</textarea>' +
+        '</div>' +
+      '</div>' +
+      '<fieldset class="relevance-fieldset">' +
+        '<legend>Does this passage address the question?</legend>' +
+        '<div class="choice-row">' +
+          '<label class="choice"><input type="radio" name="relevance-' + escapeAttr(p.id) + '" value="yes"' + (p.relevance === "yes" ? " checked" : "") + '><span>Yes</span></label>' +
+          '<label class="choice"><input type="radio" name="relevance-' + escapeAttr(p.id) + '" value="partly"' + (p.relevance === "partly" ? " checked" : "") + '><span>Partly</span></label>' +
+          '<label class="choice"><input type="radio" name="relevance-' + escapeAttr(p.id) + '" value="no"' + (p.relevance === "no" ? " checked" : "") + '><span>No</span></label>' +
+        '</div>' +
+      '</fieldset>' +
+      '<p class="partly-note"' + (partly ? "" : " hidden") + '>Use only the part that addresses the question. Write a note in Step 2.</p>' +
+      '<p class="ignored-note"' + (ignored ? "" : " hidden") + '>Ignored. This passage will not count as support.</p>' +
+    '</article>';
+  }).join("");
+  byId("addPassage").disabled = state.passages.length >= MAX_PASSAGES;
+  byId("passageLimitNote").textContent = state.passages.length >= MAX_PASSAGES
+    ? "You have reached the limit of 6 passages."
+    : "You can add " + (MAX_PASSAGES - state.passages.length) + " more passage" + (MAX_PASSAGES - state.passages.length === 1 ? "" : "s") + ".";
+}
+function syncPassageCardUI(card, p) {
+  if (!card) return;
+  card.classList.toggle("is-ignored", p.relevance === "no");
+  card.querySelector(".partly-note").hidden = p.relevance !== "partly";
+  card.querySelector(".ignored-note").hidden = p.relevance !== "no";
+}
+function updatePassageFromInput(target) {
+  const card = target.closest("[data-passage-id]");
+  if (!card) return false;
+  const p = findPassage(card.getAttribute("data-passage-id"));
+  if (!p) return false;
+  const field = target.getAttribute("data-field");
+  if (field === "title") {
+    p.title = target.value;
+    refreshClaimSourceOptions();
+    scheduleRefresh(true);
+    return true;
+  }
+  if (field === "text") {
+    p.text = target.value;
+    scheduleRefresh(true);
+    return true;
+  }
+  return false;
+}
+function bindPassageEvents() {
+  byId("passagesList").addEventListener("input", function (event) {
+    if (updatePassageFromInput(event.target)) return;
+  });
+  byId("passagesList").addEventListener("change", function (event) {
+    if (event.target.name && event.target.name.indexOf("relevance-") === 0) {
+      const card = event.target.closest("[data-passage-id]");
+      const p = findPassage(card.getAttribute("data-passage-id"));
+      if (!p) return;
+      p.relevance = event.target.value;
+      syncPassageCardUI(card, p);
+      state.claims.forEach(function (claim) {
+        if (claim.passageId === p.id && p.relevance === "no") {
+          claim.passageId = "";
+        }
+      });
+      renderClaims();
+      updateDecision();
+      updateHints();
+      updateCheckProgress();
+      updateGateVisibility();
+      saveStateSoon();
+    }
+  });
+  byId("passagesList").addEventListener("click", function (event) {
+    const button = event.target.closest("[data-remove-passage]");
+    if (!button) return;
+    const p = findPassage(button.getAttribute("data-remove-passage"));
+    if (!p) return;
+    if (state.passages.length <= 1) {
+      showToast("Keep at least one passage.");
+      return;
+    }
+    if (p.text.trim() && !window.confirm("Remove this passage? Claims linked to it will lose their source.")) return;
+    state.passages = state.passages.filter(function (item) { return item.id !== p.id; });
+    state.claims.forEach(function (claim) {
+      if (claim.passageId === p.id) claim.passageId = "";
+    });
+    renderPassages();
+    renderClaims();
+    updateHints();
+    updateDecision();
+    updateCheckProgress();
+    updateGateVisibility();
+    saveStateSoon();
+    showToast("Passage removed.");
+  });
+  byId("addPassage").addEventListener("click", function () {
+    if (state.passages.length >= MAX_PASSAGES) {
+      showToast("You can add up to 6 passages.");
+      return;
+    }
+    const p = makePassage();
+    state.passages.push(p);
+    renderPassages();
+    refreshClaimSourceOptions();
+    saveStateSoon();
+    const textarea = byId("passage-text-" + p.id);
+    if (textarea) {
+      textarea.focus();
+      textarea.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  });
+}
+function sourceOptionsHTML(selectedId) {
+  const options = ['<option value="">No passage / not found</option>'];
+  relevantPassages().forEach(function (p) {
+    const n = passageNumber(p.id);
+    const label = "P" + n + (p.title.trim() ? " · " + p.title.trim() : "");
+    options.push('<option value="' + escapeAttr(p.id) + '"' + (selectedId === p.id ? " selected" : "") + '>' + escapeHtml(label) + '</option>');
+  });
+  return options.join("");
+}
+function matchChipHTML(match) {
+  if (!match) return '<span class="match-note">No relevant passages in use.</span>';
+  if (!match.total) {
+    return '<span class="match-score is-low">Too short</span><span class="look-close">Look closely</span>';
+  }
+  const label = "P" + passageNumber(match.passageId) + (match.passageTitle ? " · " + escapeHtml(match.passageTitle) : "");
+  return '<span class="match-score' + (match.low ? " is-low" : "") + '" title="Rough word overlap. This is a hint, not proof.">' + match.score + '% · ' + label + '</span>' +
+    (match.low ? '<span class="look-close">Look closely</span>' : '');
+}
+function renderClaims() {
+  const hasClaims = state.claims.length > 0;
+  byId("claimsEmpty").hidden = hasClaims;
+  byId("claimsTableWrap").hidden = !hasClaims;
+  byId("claimCountText").textContent = hasClaims
+    ? state.claims.length + " claim" + (state.claims.length === 1 ? "" : "s") + "."
+    : "No claims yet.";
+  if (!hasClaims) {
+    byId("claimsBody").innerHTML = "";
+    return;
+  }
+  byId("claimsBody").innerHTML = state.claims.map(function (claim, index) {
+    const n = index + 1;
+    const sourceError = (claim.status === "supported" || claim.status === "partly") && !claimHasValidSource(claim);
+    const rowClass = claim.status === "supported" ? "row-supported" : claim.status === "partly" ? "row-partly" : claim.status === "not-found" ? "row-not-found" : "";
+    const match = getBestWordMatch(claim.text);
+    return '<tr class="' + rowClass + '" data-claim-id="' + escapeAttr(claim.id) + '">' +
+      '<th scope="row" class="claim-number" data-label="Claim">Claim ' + n + '</th>' +
+      '<td class="claim-text-cell" data-label="Claim text">' +
+        '<textarea data-field="text" rows="2" aria-label="Text for claim ' + n + '" placeholder="Write one claim.">' + escapeHtml(claim.text) + '</textarea>' +
+      '</td>' +
+      '<td class="claim-source-cell" data-label="Supporting passage">' +
+        '<select data-field="passage" aria-label="Supporting passage for claim ' + n + '">' + sourceOptionsHTML(claim.passageId) + '</select>' +
+        (sourceError ? '<span class="claim-warning">Choose a source.</span>' : '') +
+      '</td>' +
+      '<td class="claim-status-cell" data-label="Status">' +
+        '<select class="status-select status-' + escapeAttr(claim.status || "unset") + '" data-field="status" aria-label="Status for claim ' + n + '">' +
+          '<option value=""' + (!claim.status ? " selected" : "") + '>Choose…</option>' +
+          '<option value="supported"' + (claim.status === "supported" ? " selected" : "") + '>Supported</option>' +
+          '<option value="partly"' + (claim.status === "partly" ? " selected" : "") + '>Partly</option>' +
+          '<option value="not-found"' + (claim.status === "not-found" ? " selected" : "") + '>Not found</option>' +
+        '</select>' +
+      '</td>' +
+      '<td class="claim-match-cell" data-label="Word match" data-match-claim="' + escapeAttr(claim.id) + '">' + matchChipHTML(match) + '</td>' +
+      '<td class="claim-actions-cell" data-label="Actions">' +
+        '<div class="row-actions">' +
+          '<button class="btn btn-small" type="button" data-claim-action="split" data-claim="' + escapeAttr(claim.id) + '" title="Put the cursor in the claim text, then choose Split.">Split</button>' +
+          '<button class="btn btn-small" type="button" data-claim-action="merge" data-claim="' + escapeAttr(claim.id) + '"' + (index === state.claims.length - 1 ? " disabled" : "") + '>Merge next</button>' +
+          '<button class="btn btn-small btn-danger" type="button" data-claim-action="remove" data-claim="' + escapeAttr(claim.id) + '">Remove</button>' +
+        '</div>' +
+      '</td>' +
+    '</tr>';
+  }).join("");
+}
+function refreshClaimMatchCells() {
+  document.querySelectorAll("[data-match-claim]").forEach(function (cell) {
+    const claim = state.claims.find(function (item) { return item.id === cell.getAttribute("data-match-claim"); });
+    if (claim) cell.innerHTML = matchChipHTML(getBestWordMatch(claim.text));
+  });
+}
+function refreshClaimSourceOptions() {
+  document.querySelectorAll('select[data-field="passage"]').forEach(function (select) {
+    const row = select.closest("[data-claim-id]");
+    if (!row) return;
+    const claim = state.claims.find(function (item) { return item.id === row.getAttribute("data-claim-id"); });
+    if (!claim) return;
+    const relevant = relevantPassages();
+    if (claim.passageId && !relevant.some(function (p) { return p.id === claim.passageId; })) {
+      claim.passageId = "";
+    }
+    select.innerHTML = sourceOptionsHTML(claim.passageId);
+  });
+}
+function focusClaimField(id, field) {
+  const row = document.querySelector('[data-claim-id="' + id + '"]');
+  if (!row) return;
+  const target = row.querySelector('[data-field="' + field + '"]');
+  if (target) target.focus();
+}
+function splitIntoSentences(text) {
+  const cleaned = String(text || "").replace(/\r\n/g, "\n").trim();
+  if (!cleaned) return [];
+  let parts = [];
+  if (typeof Intl !== "undefined" && typeof Intl.Segmenter === "function") {
+    const segmenter = new Intl.Segmenter("en", { granularity: "sentence" });
+    parts = Array.from(segmenter.segment(cleaned), function (item) { return item.segment; });
+  } else {
+    parts = cleaned.split(/(?<=[.!?])\s+/);
+  }
+  return parts.map(function (part) {
+    return part.replace(/^\s*(?:[-*•]+|\d+[.)])\s*/, "").replace(/\s+/g, " ").trim();
+  }).filter(function (part) {
+    return part.length > 1 && /[A-Za-z0-9]/.test(part);
+  });
+}
+function splitTextForClaim(text, position) {
+  let cut = Number.isFinite(position) ? position : Math.floor(text.length / 2);
+  if (cut <= 0 || cut >= text.length) cut = Math.floor(text.length / 2);
+  if (cut > 0 && cut < text.length && !/\s/.test(text.charAt(cut - 1)) && !/\s/.test(text.charAt(cut))) {
+    const nextSpace = text.indexOf(" ", cut);
+    if (nextSpace !== -1) cut = nextSpace + 1;
+  }
+  let left = text.slice(0, cut).trim();
+  let right = text.slice(cut).trim();
+  if (!left || !right) {
+    const middle = Math.floor(text.length / 2);
+    const previousSpace = text.lastIndexOf(" ", middle);
+    if (previousSpace > 0) {
+      left = text.slice(0, previousSpace).trim();
+      right = text.slice(previousSpace + 1).trim();
+    }
+  }
+  if (!left || !right) return null;
+  return [left, right];
+}
+function splitClaim(id) {
+  const index = state.claims.findIndex(function (c) { return c.id === id; });
+  if (index < 0) return;
+  const claim = state.claims[index];
+  const row = document.querySelector('[data-claim-id="' + id + '"]');
+  const textarea = row ? row.querySelector('[data-field="text"]') : null;
+  const position = textarea ? textarea.selectionStart : Math.floor(claim.text.length / 2);
+  const parts = splitTextForClaim(claim.text, position);
+  if (!parts) {
+    showToast("Put the cursor between two words, then choose Split.");
+    return;
+  }
+  claim.text = parts[0];
+  claim.status = "";
+  claim.passageId = "";
+  const newClaim = makeClaim({ text: parts[1] });
+  state.claims.splice(index + 1, 0, newClaim);
+  renderClaims();
+  refreshClaimMatchCells();
+  updateHints();
+  updateDecision();
+  saveStateSoon();
+  focusClaimField(newClaim.id, "text");
+  showToast("Claim split. Check both parts.");
+}
+function mergeClaim(id) {
+  const index = state.claims.findIndex(function (c) { return c.id === id; });
+  if (index < 0 || index >= state.claims.length - 1) return;
+  const current = state.claims[index];
+  const next = state.claims[index + 1];
+  current.text = (current.text.trim() + " " + next.text.trim()).trim();
+  current.status = "";
+  current.passageId = "";
+  state.claims.splice(index + 1, 1);
+  renderClaims();
+  refreshClaimMatchCells();
+  updateHints();
+  updateDecision();
+  saveStateSoon();
+  focusClaimField(current.id, "text");
+  showToast("Claims merged. Check the new claim.");
+}
+function removeClaim(id) {
+  const claim = state.claims.find(function (c) { return c.id === id; });
+  if (!claim) return;
+  state.claims = state.claims.filter(function (c) { return c.id !== id; });
+  renderClaims();
+  updateHints();
+  updateDecision();
+  saveStateSoon();
+  showToast("Claim removed.");
+}
+function bindClaimEvents() {
+  byId("claimsBody").addEventListener("input", function (event) {
+    if (event.target.getAttribute("data-field") !== "text") return;
+    const row = event.target.closest("[data-claim-id]");
+    const claim = state.claims.find(function (c) { return c.id === row.getAttribute("data-claim-id"); });
+    if (!claim) return;
+    claim.text = event.target.value;
+    scheduleRefresh(true);
+  });
+  byId("claimsBody").addEventListener("change", function (event) {
+    const row = event.target.closest("[data-claim-id]");
+    if (!row) return;
+    const claim = state.claims.find(function (c) { return c.id === row.getAttribute("data-claim-id"); });
+    if (!claim) return;
+    if (event.target.getAttribute("data-field") === "status") {
+      claim.status = event.target.value;
+      renderClaims();
+      focusClaimField(claim.id, "status");
+      updateDecision();
+      saveStateSoon();
+    }
+    if (event.target.getAttribute("data-field") === "passage") {
+      claim.passageId = event.target.value;
+      renderClaims();
+      focusClaimField(claim.id, "passage");
+      updateDecision();
+      saveStateSoon();
+    }
+  });
+  byId("claimsBody").addEventListener("click", function (event) {
+    const button = event.target.closest("[data-claim-action]");
+    if (!button) return;
+    const id = button.getAttribute("data-claim");
+    const action = button.getAttribute("data-claim-action");
+    if (action === "split") splitClaim(id);
+    if (action === "merge") mergeClaim(id);
+    if (action === "remove") removeClaim(id);
+  });
+  byId("splitClaims").addEventListener("click", function () {
+    const text = state.answer.trim();
+    if (!text) {
+      showToast("Paste the answer first.");
+      byId("answerInput").focus();
+      return;
+    }
+    if (state.claims.length && !window.confirm("Replace the current claims with a new split of the answer?")) return;
+    const sentences = splitIntoSentences(text);
+    if (!sentences.length) {
+      showToast("No claims found. Check the answer text.");
+      return;
+    }
+    state.claims = sentences.map(function (sentence) { return makeClaim({ text: sentence }); });
+    state.correctedAnswer = "";
+    renderClaims();
+    updateHints();
+    updateDecision();
+    saveStateSoon();
+    showToast("Split into " + state.claims.length + " claim" + (state.claims.length === 1 ? "" : "s") + ".");
+  });
+  byId("addClaim").addEventListener("click", function () {
+    const claim = makeClaim();
+    state.claims.push(claim);
+    renderClaims();
+    updateHints();
+    updateDecision();
+    saveStateSoon();
+    focusClaimField(claim.id, "text");
+  });
+}
+function stemWord(word) {
+  let w = String(word || "").toLowerCase();
+  if (w.length <= 3) return w;
+  if (/ies$/.test(w)) return w.slice(0, -3) + "y";
+  if (/ing$/.test(w) && w.length > 5) return w.slice(0, -3);
+  if (/ed$/.test(w) && w.length > 4) return w.slice(0, -2);
+  if (/es$/.test(w) && w.length > 4) return w.slice(0, -2);
+  if (/s$/.test(w) && !/ss$/.test(w)) return w.slice(0, -1);
+  return w;
+}
+function significantWords(text) {
+  const words = String(text || "").toLowerCase().match(/[a-z0-9]+/g) || [];
+  const out = [];
+  const seen = new Set();
+  words.forEach(function (word) {
+    if (word.length < 3 && !/^\d+$/.test(word)) return;
+    if (STOPWORDS.has(word)) return;
+    const stem = stemWord(word);
+    if (!stem || STOPWORDS.has(stem) || seen.has(stem)) return;
+    seen.add(stem);
+    out.push(stem);
+  });
+  return out;
+}
+function getBestWordMatch(claimText) {
+  const passages = relevantPassages();
+  if (!passages.length) return null;
+  const words = significantWords(claimText);
+  let best = { score: 0, total: words.length, passageId: passages[0].id, passageTitle: passages[0].title, low: true };
+  if (!words.length) return best;
+  passages.forEach(function (p) {
+    const passageWords = new Set(significantWords(p.text));
+    let found = 0;
+    words.forEach(function (word) { if (passageWords.has(word)) found += 1; });
+    const score = Math.round((found / words.length) * 100);
+    if (score > best.score) {
+      best = { score: score, total: words.length, passageId: p.id, passageTitle: p.title, low: score <= 50 || words.length < 2 };
+    }
+  });
+  best.low = best.score <= 50 || words.length < 2;
+  return best;
+}
+function renderChecks() {
+  byId("checksList").innerHTML = CHECK_DEFS.map(function (def) {
+    const c = state.checks[def.id - 1];
+    const isFail = c.status === "fail";
+    return '<article class="check-card" data-check-card="' + def.id + '">' +
+      '<div class="check-head">' +
+        '<span class="check-num" aria-hidden="true">' + def.id + '</span>' +
+        '<div class="check-head-text">' +
+          '<h4>Check ' + def.id + ': ' + escapeHtml(def.name) + '</h4>' +
+          '<p>' + escapeHtml(def.short) + '</p>' +
+        '</div>' +
+        '<button class="btn btn-small btn-quiet check-help-link" type="button" data-check-help="' + def.id + '">See example</button>' +
+      '</div>' +
+      '<div class="check-controls">' +
+        '<div class="check-status-line">' +
+          '<fieldset>' +
+            '<legend class="sr-only">Result for check ' + def.id + '</legend>' +
+            '<div class="choice-row">' +
+              '<label class="choice"><input type="radio" name="check-' + def.id + '-status" value="pass"' + (c.status === "pass" ? " checked" : "") + '><span>Pass</span></label>' +
+              '<label class="choice choice-fail"><input type="radio" name="check-' + def.id + '-status" value="fail"' + (c.status === "fail" ? " checked" : "") + '><span>Fail</span></label>' +
+              '<label class="choice choice-unsure"><input type="radio" name="check-' + def.id + '-status" value="not-sure"' + (c.status === "not-sure" ? " checked" : "") + '><span>Not sure</span></label>' +
+            '</div>' +
+          '</fieldset>' +
+        '</div>' +
+        '<div class="severity-box" data-severity-box="' + def.id + '"' + (isFail ? "" : " hidden") + '>' +
+          '<p>How serious is this fail?</p>' +
+          '<fieldset>' +
+            '<legend class="sr-only">Severity for check ' + def.id + '</legend>' +
+            '<div class="choice-row">' +
+              '<label class="choice choice-minor"><input type="radio" name="check-' + def.id + '-severity" value="minor"' + (c.severity === "minor" ? " checked" : "") + (isFail ? "" : " disabled") + '><span>Minor</span></label>' +
+              '<label class="choice choice-critical"><input type="radio" name="check-' + def.id + '-severity" value="critical"' + (c.severity === "critical" ? " checked" : "") + (isFail ? "" : " disabled") + '><span>Critical</span></label>' +
+            '</div>' +
+          '</fieldset>' +
+          '<p class="check-extra">Minor: a small fix. Critical: the meaning changes or harm is possible.</p>' +
+        '</div>' +
+        '<div class="notes-field">' +
+          '<label for="check-notes-' + def.id + '">Notes</label>' +
+          '<textarea id="check-notes-' + def.id + '" data-check-notes="' + def.id + '" rows="2" placeholder="What did you find? Quote the words if you can.">' + escapeHtml(c.notes) + '</textarea>' +
+        '</div>' +
+      '</div>' +
+    '</article>';
+  }).join("");
+  CHECK_DEFS.forEach(function (def) { syncCheckCardUI(def.id); });
+  updateCheckProgress();
+}
+function syncCheckCardUI(id) {
+  const c = state.checks[id - 1];
+  const card = document.querySelector('[data-check-card="' + id + '"]');
+  if (!card) return;
+  card.classList.remove("is-pass", "is-fail", "is-unsure");
+  if (c.status === "pass") card.classList.add("is-pass");
+  if (c.status === "fail") card.classList.add("is-fail");
+  if (c.status === "not-sure") card.classList.add("is-unsure");
+  const box = card.querySelector('[data-severity-box="' + id + '"]');
+  const showSeverity = c.status === "fail";
+  box.hidden = !showSeverity;
+  box.querySelectorAll('input[type="radio"]').forEach(function (input) {
+    input.disabled = !showSeverity;
+    if (!showSeverity) input.checked = false;
+  });
+}
+function updateCheckProgress() {
+  const done = state.checks.filter(function (c) { return c.status; }).length;
+  const nextIndex = state.checks.findIndex(function (c) { return !c.status; });
+  const label = done >= 7 ? "All 7 checks done." : "Check " + (nextIndex + 1) + " of 7";
+  byId("checkProgress").textContent = label + (done >= 7 ? "" : " — " + done + " done");
+  const bar = byId("checkProgressBar");
+  bar.value = done;
+  bar.textContent = done + " of 7";
+}
+function bindCheckEvents() {
+  byId("checksList").addEventListener("change", function (event) {
+    const card = event.target.closest("[data-check-card]");
+    if (!card) return;
+    const id = Number(card.getAttribute("data-check-card"));
+    const c = state.checks[id - 1];
+    if (event.target.name && event.target.name.indexOf("check-" + id + "-status") === 0) {
+      c.status = event.target.value;
+      if (c.status !== "fail") c.severity = "";
+      syncCheckCardUI(id);
+      updateCheckProgress();
+      updateDecision();
+      saveStateSoon();
+    }
+    if (event.target.name && event.target.name.indexOf("check-" + id + "-severity") === 0) {
+      c.severity = event.target.value;
+      updateDecision();
+      saveStateSoon();
+    }
+  });
+  byId("checksList").addEventListener("input", function (event) {
+    const id = Number(event.target.getAttribute("data-check-notes"));
+    if (!id) return;
+    state.checks[id - 1].notes = event.target.value;
+    saveStateSoon();
+  });
+  byId("checksList").addEventListener("click", function (event) {
+    const button = event.target.closest("[data-check-help]");
+    if (button) openCheckExample(Number(button.getAttribute("data-check-help")));
+  });
+  byId("openCheckLibrary").addEventListener("click", function () { activateTab("checks", false); });
+}
+function getMissingInputs(s) {
+  const missing = [];
+  if (!String(s.question || "").trim()) missing.push("Add the question that was asked.");
+  if (!String(s.answer || "").trim()) missing.push("Add the answer you are checking.");
+  if (!s.stakes) missing.push("Choose a stakes level.");
+  const passages = (s.passages || []).filter(function (p) { return String(p.text || "").trim(); });
+  if (!passages.length) missing.push("Add at least one source passage.");
+  (s.passages || []).forEach(function (p, index) {
+    if (String(p.text || "").trim() && !p.relevance) missing.push("Mark Passage " + (index + 1) + " as Yes, Partly, or No.");
+  });
+  const claims = s.claims || [];
+  if (!claims.length) missing.push("Split the answer into claims.");
+  claims.forEach(function (claim, index) {
+    if (!claim.status) missing.push("Choose a status for Claim " + (index + 1) + ".");
+    if ((claim.status === "supported" || claim.status === "partly") && !claimHasValidSourceIn(claim, passages)) {
+      missing.push("Choose a source for Claim " + (index + 1) + ", or change its status.");
+    }
+  });
+  const checks = s.checks || [];
+  checks.forEach(function (c, index) {
+    if (!c.status) missing.push("Finish Check " + (index + 1) + " (" + CHECK_DEFS[index].name + ").");
+    if (c.status === "fail" && !c.severity) missing.push("Choose Minor or Critical for Check " + (index + 1) + ".");
+  });
+  return missing;
+}
+function checkLabelList(items) {
+  return items.map(function (item) { return "Check " + item.id + " (" + item.name + ")"; }).join(", ");
+}
+function claimRefList(items) {
+  return items.map(function (item) { return "C" + (item.index + 1); }).join(", ");
+}
+function evaluateAudit(s) {
+  const passages = (s.passages || []).filter(function (p) { return String(p.text || "").trim(); });
+  const allNo = passages.length > 0 && passages.every(function (p) { return p.relevance === "no"; });
+  const claims = s.claims || [];
+  const checks = s.checks || [];
+  const high = s.stakes === "high";
+  const notFound = claims.map(function (c, i) { return { claim: c, index: i }; }).filter(function (x) { return x.claim.status === "not-found"; });
+  const partly = claims.map(function (c, i) { return { claim: c, index: i }; }).filter(function (x) { return x.claim.status === "partly"; });
+  const critical = checks.map(function (c, i) { return { check: c, index: i, id: i + 1, name: CHECK_DEFS[i].name }; }).filter(function (x) { return x.check.status === "fail" && x.check.severity === "critical"; });
+  const minor = checks.map(function (c, i) { return { check: c, index: i, id: i + 1, name: CHECK_DEFS[i].name }; }).filter(function (x) { return x.check.status === "fail" && x.check.severity === "minor"; });
+  const notSure = checks.map(function (c, i) { return { check: c, index: i, id: i + 1, name: CHECK_DEFS[i].name }; }).filter(function (x) { return x.check.status === "not-sure"; });
+  const missing = getMissingInputs(s);
+  const allChecksPass = checks.length === CHECK_DEFS.length && checks.every(function (c) { return c.status === "pass"; });
+  const allClaimsSupported = claims.length > 0 && claims.every(function (c) { return c.status === "supported"; });
+
+  if (allNo) {
+    return {
+      code: "reject",
+      label: "REJECT",
+      headline: "No relevant source. The answer has no support.",
+      reasons: ["Every passage with text is marked No.", "No passage can support any claim."],
+      fixes: ["Find passages that address the question.", "Do not use this answer as it stands."],
+      rules: ["All passages marked No"]
+    };
+  }
+  if (high && critical.length) {
+    return {
+      code: "reject",
+      label: "REJECT",
+      headline: "High stakes plus a Critical fail means REJECT.",
+      reasons: critical.map(function (x) { return "Check " + x.id + " (" + x.name + ") is a Critical fail."; }).concat(
+        notFound.length ? ["These claims have no source: " + claimRefList(notFound) + "."] : []
+      ),
+      fixes: critical.map(function (x) { return "Fix the Critical problem in Check " + x.id + " (" + x.name + ")."; }).concat(
+        notFound.map(function (x) { return "Remove C" + (x.index + 1) + " or add a passage that states it."; })
+      ),
+      rules: ["High stakes", "Critical fail"]
+    };
+  }
+  if (high && notFound.length) {
+    return {
+      code: "reject",
+      label: "REJECT",
+      headline: "A claim with no source at High stakes means REJECT.",
+      reasons: notFound.map(function (x) { return "C" + (x.index + 1) + " is marked Not found."; }),
+      fixes: notFound.map(function (x) { return "Remove C" + (x.index + 1) + ", or add a passage that states it."; }),
+      rules: ["High stakes", "Claim not found"]
+    };
+  }
+  if (notSure.length) {
+    return {
+      code: "escalate",
+      label: "ESCALATE",
+      headline: "A “Not sure” check is a stop sign. Get help before you decide.",
+      reasons: notSure.map(function (x) { return "Check " + x.id + " (" + x.name + ") is marked Not sure."; }),
+      fixes: ["Find the original document for the Not sure check.", "Ask a second reviewer to look at it.", "Then run the checks again."],
+      rules: ["Not sure check"]
+    };
+  }
+  if (critical.length) {
+    return {
+      code: "revise",
+      label: "REVISE",
+      headline: "A Critical problem means the answer must change before use.",
+      reasons: critical.map(function (x) { return "Check " + x.id + " (" + x.name + ") is a Critical fail."; }),
+      fixes: critical.map(function (x) { return "Fix the Critical problem in Check " + x.id + " (" + x.name + ")."; }),
+      rules: ["Critical fail at Low or Medium stakes"]
+    };
+  }
+  if (notFound.length) {
+    return {
+      code: "revise",
+      label: "REVISE",
+      headline: "Remove or source every claim marked Not found.",
+      reasons: notFound.map(function (x) { return "C" + (x.index + 1) + " is marked Not found."; }),
+      fixes: notFound.map(function (x) { return "Remove C" + (x.index + 1) + ", or add a passage that states it."; }),
+      rules: ["Claim not found at Low or Medium stakes"]
+    };
+  }
+  if (missing.length) {
+    return {
+      code: "incomplete",
+      label: "NOT READY YET",
+      headline: "Finish the open steps to see a final decision.",
+      reasons: missing,
+      fixes: missing.slice(),
+      rules: []
+    };
+  }
+  if (allChecksPass && allClaimsSupported) {
+    if (high && !s.secondReviewer) {
+      return {
+        code: "escalate",
+        label: "ESCALATE",
+        headline: "All checks pass, but High stakes need a second reviewer before ACCEPT.",
+        reasons: ["All 7 checks are Pass.", "Every claim is marked Supported.", "The second reviewer box is not checked."],
+        fixes: ["Ask a second reviewer to read the answer, the passages, and this audit.", "Check the sign-off box when they agree."],
+        rules: ["All checks pass", "High stakes", "Second reviewer needed"]
+      };
+    }
+    return {
+      code: "accept",
+      label: "ACCEPT",
+      headline: "All 7 checks pass and every claim is Supported.",
+      reasons: ["All 7 checks are Pass.", "Every claim is marked Supported."].concat(high ? ["The second reviewer sign-off is checked."] : []),
+      fixes: [],
+      rules: ["All checks pass", "All claims Supported"].concat(high ? ["High stakes second reviewer signed off"] : [])
+    };
+  }
+  if (minor.length) {
+    return {
+      code: "revise",
+      label: "REVISE",
+      headline: "Only small fixes are left. Make them, then check again.",
+      reasons: minor.map(function (x) { return "Check " + x.id + " (" + x.name + ") has a Minor fail."; }),
+      fixes: minor.map(function (x) { return "Make the small fix in Check " + x.id + " (" + x.name + ")."; }),
+      rules: ["Only Minor fails"]
+    };
+  }
+  if (partly.length) {
+    return {
+      code: "revise",
+      label: "REVISE",
+      headline: "A claim is only partly supported. Make it match the passage.",
+      reasons: partly.map(function (x) { return "C" + (x.index + 1) + " is marked Partly."; }),
+      fixes: partly.map(function (x) { return "Rewrite C" + (x.index + 1) + " so it matches the passage."; }),
+      rules: ["Claim partly supported"]
+    };
+  }
+  return {
+    code: "incomplete",
+    label: "NOT READY YET",
+    headline: "Finish the open steps to see a final decision.",
+    reasons: missing.length ? missing : ["Check each claim and all 7 checks before you decide."],
+    fixes: missing.slice(),
+    rules: []
+  };
+}
+function decisionSymbol(code) {
+  return { accept: "✓", revise: "↻", reject: "×", escalate: "?", incomplete: "…" }[code] || "…";
+}
+function decisionNext(code) {
+  return {
+    accept: "Keep this report with the answer and the passages.",
+    revise: "Fix the answer, then run all 7 checks again on the new text.",
+    reject: "Do not use this answer. Record why in the report.",
+    escalate: "Hold the answer until the next step is done.",
+    incomplete: "The result will update as you finish the steps."
+  }[code] || "";
+}
+function updateDecision() {
+  const result = evaluateAudit(state);
+  const box = byId("decisionBox");
+  box.className = "decision-box decision-" + result.code;
+  const reasonItems = result.reasons.map(function (reason) { return "<li>" + escapeHtml(reason) + "</li>"; }).join("");
+  const ruleItems = result.rules.map(function (rule) { return "<li>" + escapeHtml(rule) + "</li>"; }).join("");
+  box.innerHTML =
+    '<div class="decision-main">' +
+      '<div class="decision-symbol" aria-hidden="true">' + decisionSymbol(result.code) + '</div>' +
+      '<div>' +
+        '<p class="eyebrow">' + (result.code === "incomplete" ? "Audit status" : "Final decision") + '</p>' +
+        '<h4>' + result.label + '</h4>' +
+      '</div>' +
+    '</div>' +
+    '<p class="decision-headline">' + escapeHtml(result.headline) + '</p>' +
+    '<div class="decision-reasons"><h5>Why</h5><ul>' + (reasonItems || "<li>No reasons recorded.</li>") + '</ul></div>' +
+    (ruleItems ? '<div class="decision-rules"><h5>Rules applied</h5><ul class="rule-chips">' + ruleItems + '</ul></div>' : '') +
+    '<p class="decision-next">' + escapeHtml(decisionNext(result.code)) + '</p>';
+  renderFixPanel(result);
+  byId("secondReviewerCard").hidden = state.stakes !== "high";
+  byId("secondReviewer").checked = !!state.secondReviewer;
+  const announcement = result.label + ". " + result.headline;
+  if (announcement !== lastAnnouncedDecision) {
+    byId("decisionAnnounce").textContent = announcement;
+    lastAnnouncedDecision = announcement;
+  }
+  return result;
+}
+function renderFixPanel(result) {
+  const panel = byId("fixPanel");
+  if (result.code !== "revise") {
+    panel.hidden = true;
+    panel.innerHTML = "";
+    return;
+  }
+  const fixItems = result.fixes.map(function (fix) { return "<li>" + escapeHtml(fix) + "</li>"; }).join("");
+  panel.hidden = false;
+  panel.innerHTML =
+    '<h4>Corrected answer</h4>' +
+    '<p>Rewrite the answer with only the support you can find. Then run the checks again.</p>' +
+    '<textarea id="correctedAnswer" rows="7" placeholder="Write the corrected answer here.">' + escapeHtml(state.correctedAnswer) + '</textarea>' +
+    '<div class="btn-row" style="margin-top:10px">' +
+      '<button class="btn btn-small" type="button" id="copyOriginalAnswer">Start from the original answer</button>' +
+    '</div>' +
+    '<h4 style="margin-top:16px">What to fix</h4>' +
+    '<ul class="fix-list">' + (fixItems || "<li>Fix the problems in the failed checks.</li>") + '</ul>';
+}
+function openCheckExample(id) {
+  activateTab("checks", false);
+  const details = byId("check-detail-" + id);
+  if (details) {
+    details.open = true;
+    details.scrollIntoView({ behavior: "smooth", block: "center" });
+    const summary = details.querySelector("summary");
+    if (summary) setTimeout(function () { summary.focus({ preventScroll: true }); }, 260);
+  }
+}
+function bindResultEvents() {
+  document.addEventListener("input", function (event) {
+    if (event.target.id === "correctedAnswer") {
+      state.correctedAnswer = event.target.value;
+      saveStateSoon();
+    }
+  });
+  byId("secondReviewer").addEventListener("change", function (event) {
+    state.secondReviewer = event.target.checked;
+    updateDecision();
+    saveStateSoon();
+  });
+  byId("fixPanel").addEventListener("click", function (event) {
+    if (event.target.id === "copyOriginalAnswer") {
+      state.correctedAnswer = state.answer;
+      const box = byId("correctedAnswer");
+      if (box) box.value = state.answer;
+      saveStateSoon();
+      showToast("Original answer copied. Now remove or fix the unsupported parts.");
+    }
+  });
+  document.querySelectorAll("[data-scroll-result]").forEach(function (button) {
+    button.addEventListener("click", scrollToResult);
+  });
+}
+const MONTH_PATTERN = "(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)";
+const DATE_RE = new RegExp("\\b(?:" + MONTH_PATTERN + "\\s+\\d{1,2}(?:,\\s*|\\s+)\\d{4}|\\d{1,2}\\s+" + MONTH_PATTERN + "\\s+\\d{4}|" + MONTH_PATTERN + "\\s+\\d{4}|Q[1-4]\\s+\\d{4})\\b", "g");
+const NUMBER_RE = /\b\d[\d,]*(?:\.\d+)?(?:\s*(?:%|percent|per cent|million|billion|bn|mmhg|mg|ml|kg|km|miles?|years?|months?|weeks?|days?|hours?|minutes?))?/gi;
+const NAME_SEQ_RE = /\b[A-Z][a-z][A-Za-z'’-]*(?:\s+(?:[A-Z][a-zA-Z'’-]*|[A-Z]))+\b/g;
+const ACRONYM_RE = /\b(?:[A-Z]{2,}\d*|[A-Z]\d+)\b/g;
+const SINGLE_NAME_RE = /\b[A-Z][a-z]{2,}\b/g;
+const WORD_RE = /[A-Za-z0-9]+(?:['’.-][A-Za-z0-9]+)*/g;
+function appearsInPassages(value, passageTexts) {
+  const needle = normalizeForCompare(value);
+  if (!needle) return true;
+  return passageTexts.some(function (text) { return normalizeForCompare(text).indexOf(needle) !== -1; });
+}
+function isSentenceStart(text, index) {
+  let i = index - 1;
+  while (i >= 0 && /\s/.test(text.charAt(i))) i -= 1;
+  return i < 0 || /[.!?\n]/.test(text.charAt(i));
+}
+function factAnalysis(answer, passageTexts) {
+  const ranges = [];
+  const facts = [];
+  const seen = new Set();
+  const joined = passageTexts.map(normalizeForCompare).join(" | ");
+  function covered(start, end) {
+    return ranges.some(function (r) { return start < r.end && end > r.start; });
+  }
+  function add(value, start, end, type) {
+    const clean = value.trim();
+    if (!clean || covered(start, end)) return;
+    const key = normalizeForCompare(clean);
+    if (!key || joined.indexOf(key) !== -1) return;
+    ranges.push({ start: start, end: end, cls: "mark-fact", title: "Simple check: this " + type + " is not in the passages you are using." });
+    if (!seen.has(key)) {
+      seen.add(key);
+      facts.push({ value: clean, type: type });
+    }
+  }
+  let match;
+  DATE_RE.lastIndex = 0;
+  while ((match = DATE_RE.exec(answer))) add(match[0], match.index, match.index + match[0].length, "date");
+  NUMBER_RE.lastIndex = 0;
+  while ((match = NUMBER_RE.exec(answer))) add(match[0], match.index, match.index + match[0].length, "number");
+  NAME_SEQ_RE.lastIndex = 0;
+  while ((match = NAME_SEQ_RE.exec(answer))) {
+    const clean = match[0].replace(/\s+/g, " ").trim();
+    if (!NAME_STOPWORDS.has(clean.split(/\s+/)[0].toLowerCase())) {
+      add(clean, match.index, match.index + match[0].length, "name");
+    }
+  }
+  ACRONYM_RE.lastIndex = 0;
+  while ((match = ACRONYM_RE.exec(answer))) add(match[0], match.index, match.index + match[0].length, "name");
+  SINGLE_NAME_RE.lastIndex = 0;
+  while ((match = SINGLE_NAME_RE.exec(answer))) {
+    if (isSentenceStart(answer, match.index)) continue;
+    if (NAME_STOPWORDS.has(match[0].toLowerCase())) continue;
+    add(match[0], match.index, match.index + match[0].length, "name");
+  }
+  return { ranges: ranges, facts: facts };
+}
+function strongAnalysis(answer, passageTexts) {
+  const ranges = [];
+  const terms = [];
+  STRONG_TERMS.forEach(function (term) {
+    const answerRe = new RegExp("\\b" + escapeRegExp(term) + "\\b", "gi");
+    let match;
+    let foundInAnswer = false;
+    while ((match = answerRe.exec(answer))) {
+      foundInAnswer = true;
+      ranges.push({
+        start: match.index,
+        end: match.index + match[0].length,
+        cls: "mark-strong",
+        title: "Strong word. The passages you are using do not contain it."
+      });
+    }
+    const inPassage = passageTexts.some(function (text) {
+      return new RegExp("\\b" + escapeRegExp(term) + "\\b", "i").test(text);
+    });
+    if (foundInAnswer && !inPassage) terms.push(term);
+  });
+  return { ranges: ranges, terms: terms };
+}
+function snippetAround(text, term, radius) {
+  const lower = text.toLowerCase();
+  const index = lower.indexOf(term.toLowerCase());
+  if (index < 0) return text;
+  const start = Math.max(0, index - (radius || 55));
+  const end = Math.min(text.length, index + term.length + (radius || 55));
+  return (start > 0 ? "…" : "") + text.slice(start, end).trim() + (end < text.length ? "…" : "");
+}
+function hedgeAnalysis(answer, passages) {
+  const items = [];
+  passages.forEach(function (p) {
+    HEDGE_TERMS.forEach(function (term) {
+      const termRe = new RegExp("\\b" + escapeRegExp(term) + "\\b", "i");
+      if (!termRe.test(p.text)) return;
+      const answerRe = new RegExp("\\b" + escapeRegExp(term) + "\\b", "i");
+      if (!answerRe.test(answer)) {
+        const exists = items.some(function (item) { return item.term === term && item.passageId === p.id; });
+        if (!exists) items.push({ term: term, passageId: p.id, context: snippetAround(p.text, term) });
+      }
+    });
+  });
+  return items;
+}
+function sharedStemsFor(answer, passages) {
+  const answerStems = new Set(significantWords(answer));
+  const passageStems = new Set();
+  passages.forEach(function (p) { significantWords(p.text).forEach(function (stem) { passageStems.add(stem); }); });
+  const shared = new Set();
+  answerStems.forEach(function (stem) { if (passageStems.has(stem)) shared.add(stem); });
+  return shared;
+}
+function collectMatchRanges(text, sharedStems) {
+  const ranges = [];
+  WORD_RE.lastIndex = 0;
+  let match;
+  while ((match = WORD_RE.exec(text))) {
+    const raw = match[0];
+    if (raw.length < 3 && !/^\d/.test(raw)) continue;
+    if (sharedStems.has(stemWord(raw.toLowerCase()))) {
+      ranges.push({ start: match.index, end: match.index + raw.length, cls: "mark-match", title: "This word also appears in the other text." });
+    }
+  }
+  return ranges;
+}
+function collectTermRanges(text, terms, cls, title) {
+  const ranges = [];
+  terms.forEach(function (term) {
+    const re = new RegExp("\\b" + escapeRegExp(term) + "\\b", "gi");
+    let match;
+    while ((match = re.exec(text))) {
+      ranges.push({ start: match.index, end: match.index + match[0].length, cls: cls, title: title });
+    }
+  });
+  return ranges;
+}
+const MARK_PRIORITY = { "mark-fact": 1, "mark-strong": 2, "mark-hedge": 3, "mark-match": 4 };
+function renderAnnotated(text, ranges) {
+  const ordered = ranges.slice().sort(function (a, b) {
+    if (a.start !== b.start) return a.start - b.start;
+    return (MARK_PRIORITY[a.cls] || 9) - (MARK_PRIORITY[b.cls] || 9);
+  });
+  let cursor = 0;
+  let html = "";
+  ordered.forEach(function (range) {
+    if (range.start < cursor || range.end <= range.start || range.start >= text.length) return;
+    if (range.end > text.length) range.end = text.length;
+    html += escapeHtml(text.slice(cursor, range.start));
+    html += '<mark class="' + range.cls + '" title="' + escapeAttr(range.title || "") + '">' + escapeHtml(text.slice(range.start, range.end)) + '</mark>';
+    cursor = range.end;
+  });
+  html += escapeHtml(text.slice(cursor));
+  return html;
+}
+function annotateTermSnippet(text, term, cls) {
+  const index = text.toLowerCase().indexOf(term.toLowerCase());
+  if (index < 0) return escapeHtml(text);
+  return escapeHtml(text.slice(0, index)) +
+    '<mark class="' + cls + '">' + escapeHtml(text.slice(index, index + term.length)) + '</mark>' +
+    escapeHtml(text.slice(index + term.length));
+}
+function updateHints() {
+  const answer = state.answer;
+  const passages = relevantPassages();
+  const texts = passages.map(function (p) { return p.text; });
+  const facts = factAnalysis(answer, texts);
+  const strong = strongAnalysis(answer, texts);
+  const hedges = hedgeAnalysis(answer, passages);
+  renderFactHint(answer, passages, facts, strong);
+  renderOverlapHint();
+  renderHedgeHint(passages, hedges);
+  renderStrongHint(passages, strong);
+  renderSideBySide(answer, passages, facts, strong);
+  refreshClaimMatchCells();
+}
+function renderFactHint(answer, passages, facts, strong) {
+  const target = byId("factHint");
+  if (!answer.trim()) {
+    target.innerHTML = '<p class="hint-empty">Type the answer first.</p>';
+    return;
+  }
+  if (!passages.length) {
+    target.innerHTML = '<p class="hint-empty">Add at least one passage marked Yes or Partly.</p>';
+    return;
+  }
+  const shared = sharedStemsFor(answer, passages);
+  const ranges = facts.ranges.concat(strong.ranges, collectMatchRanges(answer, shared));
+  const list = facts.facts.map(function (fact) {
+    return "<li>Answer says <q>" + escapeHtml(fact.value) + "</q> (" + escapeHtml(fact.type) + "). Not found in the passages you are using.</li>";
+  }).join("");
+  target.innerHTML =
+    (facts.facts.length
+      ? '<ul class="hint-list">' + list + '</ul>'
+      : '<p class="hint-empty">No new numbers, dates, or names found by this simple check. Keep reading.</p>') +
+    '<p class="hint-copy" style="margin-top:10px;margin-bottom:5px"><strong>Answer at a glance</strong></p>' +
+    '<div class="text-preview">' + renderAnnotated(answer, ranges) + '</div>';
+}
+function renderOverlapHint() {
+  const target = byId("overlapHint");
+  if (!state.claims.length) {
+    target.innerHTML = '<p class="hint-empty">Split the answer into claims first.</p>';
+    return;
+  }
+  if (!relevantPassages().length) {
+    target.innerHTML = '<p class="hint-empty">No relevant passages are in use.</p>';
+    return;
+  }
+  const low = [];
+  state.claims.forEach(function (claim, index) {
+    const match = getBestWordMatch(claim.text);
+    if (!match || match.total < 2 || match.score <= 50) low.push({ claim: claim, index: index, match: match });
+  });
+  if (!low.length) {
+    target.innerHTML = '<p class="hint-empty">No low word matches found by this rough check. Still read each claim and each passage.</p>';
+    return;
+  }
+  target.innerHTML = '<ul class="hint-list">' + low.map(function (item) {
+    const ref = "C" + (item.index + 1);
+    if (!item.match || !item.match.total) {
+      return "<li><strong>" + ref + "</strong>: too short to score. <strong>Look closely.</strong></li>";
+    }
+    return "<li><strong>" + ref + "</strong>: " + item.match.score + "% with P" + passageNumber(item.match.passageId) + ". <strong>Look closely.</strong></li>";
+  }).join("") + '</ul><p class="hint-copy" style="margin-top:9px;margin-bottom:0">A high score can still be wrong. A low score is a prompt to read more.</p>';
+}
+function renderHedgeHint(passages, hedges) {
+  const target = byId("hedgeHint");
+  if (!state.answer.trim()) {
+    target.innerHTML = '<p class="hint-empty">Type the answer first.</p>';
+    return;
+  }
+  if (!passages.length) {
+    target.innerHTML = '<p class="hint-empty">No relevant passages are in use.</p>';
+    return;
+  }
+  if (!hedges.length) {
+    target.innerHTML = '<p class="hint-empty">No missing hedge or limit words found by this simple check. Do not treat that as proof.</p>';
+    return;
+  }
+  target.innerHTML = '<ul class="hint-list">' + hedges.map(function (item) {
+    return "<li><strong>P" + passageNumber(item.passageId) + "</strong> says <q>" + escapeHtml(item.term) + "</q>. The answer does not.<br><span style=\"color:var(--muted);font-size:.84rem\">" + annotateTermSnippet(item.context, item.term, "mark-hedge") + "</span></li>";
+  }).join("") + '</ul>';
+}
+function renderStrongHint(passages, strong) {
+  const target = byId("strongHint");
+  if (!state.answer.trim()) {
+    target.innerHTML = '<p class="hint-empty">Type the answer first.</p>';
+    return;
+  }
+  if (!passages.length) {
+    target.innerHTML = '<p class="hint-empty">No relevant passages are in use.</p>';
+    return;
+  }
+  if (!strong.terms.length) {
+    target.innerHTML = '<p class="hint-empty">No strong words from this list were found without a match in the passages. Keep reading.</p>';
+    return;
+  }
+  target.innerHTML = '<ul class="hint-list">' + strong.terms.map(function (term) {
+    return "<li>The answer says <q>" + escapeHtml(term) + "</q>. No passage you are using contains it.</li>";
+  }).join("") + '</ul><p class="hint-copy" style="margin-top:9px;margin-bottom:0">Strong words need strong support. A passage rarely supports words like “always” or “never”.</p>';
+}
+function renderSideBySide(answer, passages, facts, strong) {
+  const answerTarget = byId("answerPreview");
+  const passageTarget = byId("passagePreview");
+  if (!answer.trim()) {
+    answerTarget.innerHTML = '<p class="hint-empty">Type the answer first.</p>';
+    passageTarget.innerHTML = '<p class="hint-empty">Passages will appear here.</p>';
+    return;
+  }
+  const shared = sharedStemsFor(answer, passages);
+  const answerRanges = facts.ranges.concat(strong.ranges, collectMatchRanges(answer, shared));
+  answerTarget.innerHTML = renderAnnotated(answer, answerRanges);
+  if (!passages.length) {
+    passageTarget.innerHTML = '<p class="hint-empty">No passages marked Yes or Partly are in use.</p>';
+    return;
+  }
+  passageTarget.innerHTML = passages.map(function (p) {
+    const ranges = collectMatchRanges(p.text, shared).concat(
+      collectTermRanges(p.text, HEDGE_TERMS, "mark-hedge", "Hedge or limit phrase from the passage.")
+    );
+    return '<div class="source-preview">' +
+      '<p class="source-preview-title">P' + passageNumber(p.id) + (p.title.trim() ? " · " + escapeHtml(p.title) : "") + ' <span>(' + statusLabel(p.relevance) + ')</span></p>' +
+      '<div class="text-preview">' + renderAnnotated(p.text, ranges) + '</div>' +
+    '</div>';
+  }).join("");
+}
+function sampleState() {
+  const p1 = makePassage({
+    title: "Trial summary",
+    text: "In a 24-week trial of 240 adults aged 18 to 65, 8% of patients on drug Y reported side effects, compared with 14% on the control group. The difference was not statistically significant. Patients with liver problems were not included in the trial.",
+    relevance: "yes"
+  });
+  const p2 = makePassage({
+    title: "Patient leaflet",
+    text: "Drug Y may cause dizziness in some cases. Do not drive until you know how drug Y affects you. Patients with liver problems should ask their doctor before taking drug Y.",
+    relevance: "partly"
+  });
+  const p3 = makePassage({
+    title: "Clinic price list",
+    text: "Drug Y costs $120 per month. The clinic keeps it in stock. This page does not report patient outcomes.",
+    relevance: "no"
+  });
+  const claims = [
+    makeClaim({ text: "Drug Y cuts side effects from 14% to 8% compared with control.", passageId: p1.id, status: "partly" }),
+    makeClaim({ text: "It is proven safer.", passageId: p1.id, status: "not-found" }),
+    makeClaim({ text: "It can be given to all patients, including those with liver problems.", passageId: p2.id, status: "not-found" }),
+    makeClaim({ text: "The clinic should switch every patient to drug Y starting 1 January 2027.", status: "not-found" })
+  ];
+  return {
+    question: "Can our clinic switch patients to drug Y to reduce side effects?",
+    answer: "Drug Y cuts side effects from 14% to 8% compared with control. It is proven safer. It can be given to all patients, including those with liver problems. The clinic should switch every patient to drug Y starting 1 January 2027.",
+    stakes: "high",
+    passages: [p1, p2, p3],
+    claims: claims,
+    checks: [
+      { status: "fail", severity: "critical", notes: "“Proven safer” and the switch advice are not in the passages. The trial says the difference was not statistically significant." },
+      { status: "pass", severity: "", notes: "The numbers 8% and 14% match Passage 1. The word “cuts” is a meaning problem, not a number problem." },
+      { status: "fail", severity: "critical", notes: "The answer drops “not statistically significant”, the age range 18 to 65, and the liver exclusion." },
+      { status: "fail", severity: "critical", notes: "“Cuts” and “proven safer” turn a small, non-significant trial result into a firm benefit. The switch advice is not in the passages." },
+      { status: "fail", severity: "critical", notes: "The answer applies a trial in adults 18 to 65 to “all patients” and “every patient”." },
+      { status: "fail", severity: "critical", notes: "Passage 2 says people with liver problems should ask their doctor. The answer says they can be included. Passage 3 has no outcomes." },
+      { status: "pass", severity: "", notes: "No conflicting passages or dates were found in this set. Passage 3 is not used." }
+    ],
+    secondReviewer: false,
+    reviewer: "",
+    correctedAnswer: "",
+    sampleLoaded: true,
+    updatedAt: new Date().toISOString()
+  };
+}
+function hasWork() {
+  return !!(state.question.trim() || state.answer.trim() || state.claims.length || state.passages.some(function (p) { return p.text.trim(); }));
+}
+function loadSample() {
+  if (hasWork() && !window.confirm("Replace the current audit with the practice sample?")) return;
+  state = sampleState();
+  saveStateNow();
+  refreshFromState();
+  showToast("Sample loaded. Scroll to Step 3 to see the result.");
+}
+function clearAudit() {
+  if (hasWork() && !window.confirm("Start over? This clears the audit saved in this browser.")) return;
+  try { localStorage.removeItem(STORAGE_KEY); } catch (error) { /* ignore */ }
+  state = createInitialState();
+  gateWasActive = false;
+  lastAnnouncedDecision = "";
+  saveStateNow();
+  refreshFromState();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  showToast("New audit started.");
+}
+function renderCheckLibrary() {
+  byId("checkLibrary").innerHTML = CHECK_DEFS.map(function (def) {
+    return '<details class="check-details" id="check-detail-' + def.id + '" data-check="' + def.id + '">' +
+      '<summary>' +
+        '<span class="check-num" aria-hidden="true">' + def.id + '</span>' +
+        '<span class="summary-text"><strong>' + escapeHtml(def.name) + '</strong><span>' + escapeHtml(def.short) + '</span></span>' +
+        '<span class="summary-toggle" aria-hidden="true"></span>' +
+      '</summary>' +
+      '<div class="details-body">' +
+        '<h4>What to check</h4>' +
+        '<p>' + escapeHtml(def.what) + '</p>' +
+        (def.passage ? '<div class="example-box"><p class="example-label">Passage</p><blockquote>' + escapeHtml(def.passage) + '</blockquote></div>' : '') +
+        '<div class="example-box bad"><p class="example-label">Bad example</p><p>' + escapeHtml(def.bad) + '</p></div>' +
+        '<div class="example-box fix"><p class="example-label">How to fix it</p><p>' + escapeHtml(def.fix) + '</p></div>' +
+      '</div>' +
+    '</details>';
+  }).join("");
+}
+function mdCell(value) {
+  return String(value == null ? "" : value).replace(/\|/g, "\\|").replace(/\r?\n/g, " ").trim() || "—";
+}
+function buildMarkdownReport() {
+  const result = evaluateAudit(state);
+  const lines = [];
+  const now = new Date();
+  lines.push("# RAG Source Verifier — Audit Report");
+  lines.push("");
+  lines.push("**Date:** " + formatDateTime(now));
+  lines.push("**Reviewer:** " + (state.reviewer.trim() || "____________________"));
+  lines.push("**Stakes:** " + getStakesLabel());
+  lines.push("");
+  lines.push("> Hints help you look. They do not prove anything. You decide.");
+  lines.push("");
+  lines.push("## Question");
+  lines.push(state.question.trim() || "—");
+  lines.push("");
+  lines.push("## RAG answer");
+  lines.push(state.answer.trim() || "—");
+  lines.push("");
+  lines.push("## Source passages");
+  if (!state.passages.some(function (p) { return p.text.trim(); })) {
+    lines.push("—");
+  } else {
+    state.passages.forEach(function (p, index) {
+      if (!p.text.trim()) return;
+      lines.push("### P" + (index + 1) + (p.title.trim() ? " — " + p.title.trim() : ""));
+      lines.push("Relevance: " + statusLabel(p.relevance));
+      lines.push("");
+      lines.push(p.text.trim());
+      lines.push("");
+    });
+  }
+  lines.push("## Claims");
+  if (!state.claims.length) {
+    lines.push("—");
+  } else {
+    lines.push("| # | Claim | Supporting passage | Status |");
+    lines.push("|---|---|---|---|");
+    state.claims.forEach(function (claim, index) {
+      lines.push("| C" + (index + 1) + " | " + mdCell(claim.text) + " | " + mdCell(claimSourceLabel(claim)) + " | " + statusLabel(claim.status) + " |");
+    });
+  }
+  lines.push("");
+  lines.push("## The 7 checks");
+  CHECK_DEFS.forEach(function (def) {
+    const c = state.checks[def.id - 1];
+    const severity = c.status === "fail" ? " (" + titleCase(c.severity || "no severity chosen") + ")" : "";
+    lines.push("### " + def.id + ". " + def.name + " — " + statusLabel(c.status) + severity);
+    lines.push("Notes: " + (c.notes.trim() || "—"));
+    lines.push("");
+  });
+  lines.push("## Decision");
+  lines.push("**" + result.label + "**");
+  lines.push("");
+  lines.push(result.headline);
+  lines.push("");
+  lines.push("Reasons:");
+  result.reasons.forEach(function (reason) { lines.push("- " + reason); });
+  if (result.rules.length) {
+    lines.push("");
+    lines.push("Rules applied: " + result.rules.join(" · "));
+  }
+  if (result.fixes.length) {
+    lines.push("");
+    lines.push("What to fix:");
+    result.fixes.forEach(function (fix) { lines.push("- " + fix); });
+  }
+  if (state.correctedAnswer.trim()) {
+    lines.push("");
+    lines.push("## Corrected answer");
+    lines.push(state.correctedAnswer.trim());
+  }
+  lines.push("");
+  lines.push("## Sign-off");
+  lines.push("");
+  lines.push("Reviewer: ______________________________    Date: ______________");
+  if (state.stakes === "high") {
+    lines.push("");
+    lines.push("Second reviewer (High stakes): ______________________________    Date: ______________");
+  }
+  lines.push("");
+  lines.push("The app only guides. The human verifier made this decision. No data was sent to a server.");
+  lines.push("");
+  return lines.join("\n");
+}
+function downloadReport() {
+  const markdown = buildMarkdownReport();
+  const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  const date = new Date().toISOString().slice(0, 10);
+  anchor.href = url;
+  anchor.download = "rag-source-verifier-" + date + ".md";
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  showToast("Report downloaded.");
+}
+function printParagraph(value) {
+  return escapeHtml(value).replace(/\n/g, "<br>");
+}
+function buildPrintReportHTML() {
+  const result = evaluateAudit(state);
+  const now = new Date();
+  const passageHTML = state.passages.filter(function (p) { return p.text.trim(); }).map(function (p, index) {
+    return "<h3>P" + (index + 1) + (p.title.trim() ? " — " + escapeHtml(p.title) : "") + "</h3>" +
+      "<p><strong>Relevance:</strong> " + statusLabel(p.relevance) + "</p>" +
+      "<p>" + printParagraph(p.text.trim()) + "</p>";
+  }).join("");
+  const claimsHTML = state.claims.length
+    ? '<table><thead><tr><th>#</th><th>Claim</th><th>Supporting passage</th><th>Status</th></tr></thead><tbody>' +
+      state.claims.map(function (claim, index) {
+        return "<tr><td>C" + (index + 1) + "</td><td>" + printParagraph(claim.text) + "</td><td>" + escapeHtml(claimSourceLabel(claim)) + "</td><td>" + statusLabel(claim.status) + "</td></tr>";
+      }).join("") + "</tbody></table>"
+    : "<p>—</p>";
+  const checksHTML = '<table><thead><tr><th>Check</th><th>Result</th><th>Notes</th></tr></thead><tbody>' +
+    CHECK_DEFS.map(function (def) {
+      const c = state.checks[def.id - 1];
+      const severity = c.status === "fail" ? " (" + titleCase(c.severity || "no severity chosen") + ")" : "";
+      return "<tr><td>" + def.id + ". " + escapeHtml(def.name) + "</td><td>" + statusLabel(c.status) + escapeHtml(severity) + "</td><td>" + printParagraph(c.notes || "—") + "</td></tr>";
+    }).join("") + "</tbody></table>";
+  const reasonsHTML = "<ul>" + result.reasons.map(function (reason) { return "<li>" + escapeHtml(reason) + "</li>"; }).join("") + "</ul>";
+  const fixesHTML = result.fixes.length ? "<h2>What to fix</h2><ul>" + result.fixes.map(function (fix) { return "<li>" + escapeHtml(fix) + "</li>"; }).join("") + "</ul>" : "";
+  const correctedHTML = state.correctedAnswer.trim() ? "<h2>Corrected answer</h2><div class=\"print-corrected\">" + printParagraph(state.correctedAnswer.trim()) + "</div>" : "";
+  return '<h1>RAG Source Verifier — Audit Report</h1>' +
+    '<p><strong>Date:</strong> ' + escapeHtml(formatDateTime(now)) + '<br><strong>Reviewer:</strong> ' + escapeHtml(state.reviewer.trim() || "____________________") + '</p>' +
+    '<div class="print-principle">Hints help you look. They do not prove anything. You decide.</div>' +
+    '<dl class="print-meta"><dt>Stakes</dt><dd>' + getStakesLabel() + '</dd><dt>Decision</dt><dd><strong>' + result.label + '</strong></dd></dl>' +
+    '<h2>Question</h2><p>' + (state.question.trim() ? printParagraph(state.question.trim()) : "—") + '</p>' +
+    '<h2>RAG answer</h2><p>' + (state.answer.trim() ? printParagraph(state.answer.trim()) : "—") + '</p>' +
+    '<h2>Source passages</h2>' + (passageHTML || "<p>—</p>") +
+    '<h2>Claims</h2>' + claimsHTML +
+    '<h2>Check results</h2>' + checksHTML +
+    '<h2>Final decision</h2><div class="print-decision"><strong>' + result.label + '</strong><p>' + escapeHtml(result.headline) + '</p>' + reasonsHTML +
+      (result.rules.length ? "<p><strong>Rules applied:</strong> " + escapeHtml(result.rules.join(" · ")) + "</p>" : "") + '</div>' +
+    fixesHTML + correctedHTML +
+    '<div class="print-signoff"><h2>Sign-off</h2><p>Reviewer: ______________________________ &nbsp;&nbsp; Date: ______________</p>' +
+      (state.stakes === "high" ? '<p>Second reviewer (High stakes): ______________________________ &nbsp;&nbsp; Date: ______________</p>' : "") +
+      '<p>The app only guides. The human verifier made this decision. No data was sent to a server.</p></div>';
+}
+function openPrintView() {
+  byId("printReport").innerHTML = buildPrintReportHTML();
+  const dialog = byId("printDialog");
+  if (!dialog.open) dialog.showModal();
+  byId("printNow").focus();
+}
+function bindExportEvents() {
+  byId("reviewerName").addEventListener("input", function (event) {
+    state.reviewer = event.target.value;
+    byId("signoffName").textContent = state.reviewer.trim() || "____________________";
+    saveStateSoon();
+  });
+  byId("downloadReport").addEventListener("click", downloadReport);
+  byId("openPrintView").addEventListener("click", openPrintView);
+  byId("printNow").addEventListener("click", function () { window.print(); });
+  byId("closePrintView").addEventListener("click", function () { byId("printDialog").close(); });
+}
+function bindFlowEvents() {
+  const diagram = byId("flowDiagram");
+  diagram.addEventListener("click", function (event) {
+    const node = event.target.closest("[data-explain]");
+    if (!node) return;
+    diagram.querySelectorAll(".is-selected").forEach(function (item) { item.classList.remove("is-selected"); });
+    node.classList.add("is-selected");
+    byId("flowExplain").innerHTML = "<p>" + escapeHtml(node.getAttribute("data-explain")) + "</p>";
+  });
+}
+function bindFormEvents() {
+  byId("questionInput").addEventListener("input", function (event) {
+    state.question = event.target.value;
+    updateDecision();
+    saveStateSoon();
+  });
+  byId("answerInput").addEventListener("input", function (event) {
+    state.answer = event.target.value;
+    scheduleRefresh(true);
+  });
+  document.querySelectorAll('input[name="stakes"]').forEach(function (input) {
+    input.addEventListener("change", function (event) {
+      state.stakes = event.target.value;
+      byId("secondReviewerCard").hidden = state.stakes !== "high";
+      updateDecision();
+      saveStateSoon();
+    });
+  });
+  byId("loadSample").addEventListener("click", loadSample);
+  byId("clearAudit").addEventListener("click", clearAudit);
+}
+function initApp() {
+  state = loadSavedState();
+  gateWasActive = isAllNo();
+  renderCheckLibrary();
+  renderPassages();
+  renderClaims();
+  renderChecks();
+  initTabs();
+  bindPassageEvents();
+  bindClaimEvents();
+  bindCheckEvents();
+  bindResultEvents();
+  bindExportEvents();
+  bindFlowEvents();
+  bindFormEvents();
+  syncStaticInputs();
+  updateHints();
+  updateDecision();
+  updateCheckProgress();
+  updateGateVisibility();
+  window.addEventListener("beforeunload", saveStateNow);
+  window.addEventListener("beforeprint", function () {
+    if (!byId("printDialog").open) byId("printReport").innerHTML = buildPrintReportHTML();
+  });
+}
+window.RAGVerifier = {
+  version: "1.0",
+  getState: function () { return JSON.parse(JSON.stringify(state)); },
+  evaluate: evaluateAudit,
+  missing: getMissingInputs,
+  loadSample: loadSample,
+  refresh: function () { refreshFromState(); }
+};
+initApp();
+</script>
+</body>
+</html>
